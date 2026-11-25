@@ -1,0 +1,63 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    kotlin("jvm") version "2.0.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    id("org.jetbrains.compose") version "1.7.3"
+}
+
+group = "com.reactionrecorder.desktop"
+version = "1.0.0"
+
+kotlin { jvmToolchain(17) }
+
+// جهاز وهمي للتجربة (مش جزء من البرنامج المثبّت)
+sourceSets {
+    create("fake") {
+        kotlin.srcDir("src/fake/kotlin")
+        compileClasspath += sourceSets["main"].output + sourceSets["main"].compileClasspath
+        runtimeClasspath += output + compileClasspath + sourceSets["main"].runtimeClasspath
+    }
+    test {
+        compileClasspath += sourceSets["fake"].output
+        runtimeClasspath += sourceSets["fake"].output
+    }
+}
+
+dependencies {
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation("org.json:json:20240303")
+    implementation("com.google.zxing:core:3.5.3")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test { useJUnitPlatform() }
+
+// ./gradlew fakeDevice --args="127.0.0.1 1234 اسم"
+tasks.register<JavaExec>("fakeDevice") {
+    group = "verification"
+    classpath = sourceSets["fake"].runtimeClasspath
+    mainClass.set("com.reactionrecorder.desktop.fake.FakeDeviceKt")
+    standardInput = System.`in`
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.reactionrecorder.desktop.MainKt"
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi)
+            packageName = "ReactionRecorder Control"
+            packageVersion = "1.0.0"
+            description = "ReactionRecorder control room"
+            vendor = "ReactionRecorder"
+            modules("java.prefs")
+            windows {
+                menu = true
+                shortcut = true
+                menuGroup = "ReactionRecorder"
+                upgradeUuid = "6f1c2c1e-5b8e-4f0e-9d7a-4a3c1d2e8b71"
+            }
+        }
+    }
+}
