@@ -5,6 +5,7 @@
 - He often wants an explanation / proposal **before** any change ("ما تعدل، قلي شو منيح"). When he asks for an opinion, answer first and don't edit.
 - Be honest about what was tested and what wasn't. He wants everything simulated/tested before delivery when possible.
 - Target phone: Samsung Galaxy M13. Laptop: Windows.
+- **One Claude Code conversation for the whole project** (decided 2026-11-26, replaces the "two conversations" plan in `docs/HANDOFF.md`): it edits both `ReactionRecorder/` and `desktop/` so cross-app bugs are fixed in one place. A second conversation only for unrelated parallel work, in its own worktree, never on the same files.
 
 - History, decisions and current state from the earlier cloud chat: `docs/HANDOFF.md`.
 
