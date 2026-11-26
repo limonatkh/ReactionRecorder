@@ -1,0 +1,24 @@
+﻿# بيبني البرنامج (createDistributable)، بينسخه لـ %LOCALAPPDATA%\ReactionRecorderControl، وبيعمل اختصار على سطح المكتب.
+# شغّله بعد كل تعديل عشان الاختصار يفتح آخر نسخة.
+$ErrorActionPreference = 'Stop'
+if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot' }
+# jpackage بيخرب مع إعدادات ويندوز العربية؛ و IPv4 عشان Gradle يقدر يشتغل على هاللابتوب
+$env:JAVA_TOOL_OPTIONS = '-Duser.language=en -Duser.country=US -Duser.region=US -Dfile.encoding=UTF-8 -Djava.net.preferIPv4Stack=true'
+Set-Location $PSScriptRoot
+$gradle = if (Test-Path 'C:\tools\gradle-8.10.2\bin\gradle.bat') { 'C:\tools\gradle-8.10.2\bin\gradle.bat' } else { '.\gradlew.bat' }
+& $gradle createDistributable
+if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+Get-Process | Where-Object { $_.MainWindowTitle -like '*ReactionRecorder*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+$dest = Join-Path $env:LOCALAPPDATA 'ReactionRecorderControl'
+if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+Copy-Item -Recurse 'build\compose\binaries\main\app\ReactionRecorder Control' $dest
+$exe = Join-Path $dest 'ReactionRecorder Control.exe'
+$desk = [Environment]::GetFolderPath('Desktop')
+$ws = New-Object -ComObject WScript.Shell
+$lnk = $ws.CreateShortcut((Join-Path $desk 'غرفة التحكم - ReactionRecorder.lnk'))
+$lnk.TargetPath = $exe
+$lnk.WorkingDirectory = $dest
+$lnk.IconLocation = "$exe,0"
+$lnk.Description = 'ReactionRecorder - غرفة التحكم'
+$lnk.Save()
+"OK: $exe"
