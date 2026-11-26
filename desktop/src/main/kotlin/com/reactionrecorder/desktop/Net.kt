@@ -109,7 +109,8 @@ object SatNet {
                 val addrs = ni.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val a = addrs.nextElement()
-                    if (a !is Inet4Address || !a.isSiteLocalAddress) continue
+                    // مش بس 192.168/10/172.16: شبكات كافيهات وشركات كثير بتستعمل عناوين ثانية (مثلًا 172.10.x)
+                    if (a !is Inet4Address || a.isLoopbackAddress || a.isLinkLocalAddress || a.isMulticastAddress || a.isAnyLocalAddress) continue
                     // هوتسبوت ويندوز (Wi-Fi Direct Virtual Adapter) دايمًا 192.168.137.1: هاد حقيقي إلنا مش افتراضي
                     if (a.hostAddress.startsWith("192.168.137.")) res.add(LocalIp(a.hostAddress, "هوتسبوت الكمبيوتر", false))
                     else res.add(LocalIp(a.hostAddress, label, virt))

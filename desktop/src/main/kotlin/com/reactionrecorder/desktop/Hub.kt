@@ -41,6 +41,8 @@ object Hub {
         @Volatile var caps: JSONObject? = null
         @Volatile var addr = ""
         val pending = ConcurrentHashMap<Int, Long>()
+        /** عدد الرسائل من كل نوع (للتشخيص بالسجل) */
+        val counts = ConcurrentHashMap<String, Int>()
         /** فرق ساعة الجهاز عن ساعة الكمبيوتر (ns) من آخر قياس */
         @Volatile var thetaNs = 0L
     }
@@ -200,7 +202,10 @@ object Hub {
     }
 
     private fun handleMsg(link: Link, m: JSONObject) {
-        when (m.optString("t")) {
+        val t = m.optString("t")
+        link.counts.merge(t, 1, Int::plus)
+        if (t != "lvl" && t != "pong" && t != "pvf") log("${link.name} -> $t ${m.toString().take(200)}")
+        when (t) {
             "pong" -> {
                 val t1 = link.pending.remove(m.optInt("id")) ?: return
                 val t4 = System.nanoTime()
@@ -232,7 +237,13 @@ object Hub {
             "cfgs" -> {
                 link.cfgs = m
                 m.optString("role").takeIf { it == "both" || it == "mic" }?.let {
-                    if (it != link.role) { link.role = it; if (it == "mic") link.frame = null }
+                    if (it != link.role) {
+                        link.role = it
+                        if (it == "mic") link.frame = null
+                        // الجوال لما يصير كمرة من مايك ما بيشغّل الكاميرا للمعاينة لحاله
+                        // (applyRemoteCfg بيعيد الربط بس إذا كانت شغّالة) — طلب pv من جديد بيشغّلها
+                        else exec.execute { try { Thread.sleep(400) } catch (_: Throwable) {}; sendPv(link) }
+                    }
                 }
                 link.quality = m.optInt("q", link.quality)
                 changed()
@@ -245,6 +256,7 @@ object Hub {
 
     private fun sendPv(l: Link) {
         // صورة صغيرة كل 2–5 ثواني، مش بث. بدون صوت وبدون مستوى (ما بنشغّل مايك المراقبة)
+        log("pv -> ${l.name} iv=$previewIvMs")
         l.sock?.send(SatNet.msg("pv").put("video", true).put("audio", false).put("level", false).put("iv", previewIvMs).put("px", PREVIEW_PX))
     }
 
@@ -271,8 +283,14 @@ object Hub {
     private fun pingAll() { for (l in links.values) if (l.connected) pingOne(l) }
 
     /** إذا جهاز ما حكى 12 ثانية بنعتبره مقطوع (المهلة على القراءة 10 ثواني أصلًا) */
+    private var lastStats = 0L
+
     private fun watchdog() {
         val now = System.currentTimeMillis()
+        if (now - lastStats > 10_000) {
+            lastStats = now
+            for (l in links.values) if (l.connected) log("stats ${l.name}: ${l.counts}")
+        }
         for (l in links.values) if (l.connected && now - l.lastSeen > 12_000) { l.sock?.close() }
     }
 }

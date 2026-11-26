@@ -34,7 +34,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.awt.image.BufferedImage
 
 private val Bg = Color(0xFF14161B)
@@ -64,29 +66,44 @@ fun main() {
     }
 }
 
+/** نسخة ثابتة من حالة جهاز للرسم (الواجهة ما بتقرأ كائنات المدير مباشرة) */
+data class DevView(
+    val id: String, val name: String, val role: String, val connected: Boolean, val recording: Boolean,
+    val battery: Int, val freeMb: Long, val quality: Int, val rttMs: Long, val frame: ImageBitmap?, val frameAt: Long,
+)
+
+data class HubView(
+    val running: Boolean, val error: String, val pin: String, val port: Int, val ivMs: Int,
+    val ips: List<SatNet.LocalIp>, val qrText: String, val devices: List<DevView>, val now: Long,
+)
+
+fun hubView(): HubView {
+    val ips = SatNet.localIps()
+    val devs = Hub.links.values.map {
+        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt)
+    }.sortedWith(compareBy<DevView>({ !it.connected }, { it.name }))
+    return HubView(Hub.running, Hub.lastError, Hub.pin, Hub.port, Hub.previewIvMs, ips, Hub.qrText(), devs, System.currentTimeMillis() / 1000 * 1000)
+}
+
 @Composable
 fun App() {
-    // إعادة رسم كل ما تغيّر إشي بالمدير، وكل ثانية (لعدّاد «آخر صورة»)
-    var tick by remember { mutableStateOf(0L) }
+    // كل نص ثانية بناخذ نسخة جديدة من حالة المدير؛ Compose بيعيد الرسم لما النسخة تتغيّر
+    var view by remember { mutableStateOf(hubView()) }
     LaunchedEffect(Unit) {
-        var last = -1L; var n = 0
         while (true) {
-            delay(250)
-            n++
-            val v = Hub.version.get()
-            if (v != last || n % 4 == 0) { last = v; tick++ }
+            delay(500)
+            view = withContext(Dispatchers.IO) { hubView() }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") tick
     Row(Modifier.fillMaxSize().background(Bg)) {
-        PairPanel(tick)
-        DeviceGrid(tick, Modifier.weight(1f))
+        PairPanel(view)
+        DeviceGrid(view, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun PairPanel(tick: Long) {
-    val qrText = Hub.qrText()
+private fun PairPanel(v: HubView) {
+    val qrText = v.qrText
     val qr = remember(qrText) { qrImage(qrText, 520) }
     Column(
         Modifier.width(330.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -94,10 +111,10 @@ private fun PairPanel(tick: Long) {
     ) {
         Text("غرفة التحكم", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
-        if (Hub.running) {
+        if (v.running) {
             Text("الكمبيوتر هو المدير — شغّال", color = Green, fontSize = 14.sp)
         } else {
-            Text(Hub.lastError.ifBlank { "مش شغّال" }, color = Red, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Text(v.error.ifBlank { "مش شغّال" }, color = Red, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(18.dp))
         Text("اربط جوال", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -107,7 +124,7 @@ private fun PairPanel(tick: Long) {
         }
         Spacer(Modifier.height(14.dp))
         Text("الرمز", color = TextDim, fontSize = 14.sp)
-        Text(Hub.pin, color = Accent, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
+        Text(v.pin, color = Accent, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
         Spacer(Modifier.height(6.dp))
         OutlinedButton(onClick = { Hub.newPin() }) { Text("رمز جديد") }
         Text(
@@ -121,11 +138,11 @@ private fun PairPanel(tick: Long) {
         )
         Spacer(Modifier.height(14.dp))
         Text("عنوان الكمبيوتر", color = TextDim, fontSize = 13.sp)
-        val ips = SatNet.localIps()
+        val ips = v.ips
         if (ips.isEmpty()) Text("ما في شبكة! وصّل الكمبيوتر على الواي فاي", color = Red, fontSize = 14.sp, textAlign = TextAlign.Center)
         for (ip in ips.take(5)) {
             Text(
-                "${ip.ip}:${Hub.port}" + when {
+                "${ip.ip}:${v.port}" + when {
                     ip.virtual -> "  (افتراضي)"
                     ip.label == "هوتسبوت الكمبيوتر" -> "  (هوتسبوت)"
                     else -> ""
@@ -138,7 +155,7 @@ private fun PairPanel(tick: Long) {
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (s in 2..5) {
-                val on = Hub.previewIvMs == s * 1000
+                val on = v.ivMs == s * 1000
                 if (on) Button(onClick = {}, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("$s ث") }
                 else OutlinedButton(onClick = { Hub.setPreviewInterval(s * 1000) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("$s ث") }
             }
@@ -148,8 +165,8 @@ private fun PairPanel(tick: Long) {
 }
 
 @Composable
-private fun DeviceGrid(tick: Long, modifier: Modifier) {
-    val all = Hub.links.values.sortedWith(compareBy<Hub.Link>({ !it.connected }, { it.name }))
+private fun DeviceGrid(v: HubView, modifier: Modifier) {
+    val all = v.devices
     val on = all.count { it.connected }
     val cams = all.count { it.connected && it.role == "both" }
     val mics = on // كل جهاز موصول فيه مايك
@@ -176,15 +193,15 @@ private fun DeviceGrid(tick: Long, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(all, key = { it.id }) { DeviceCard(it, tick) }
+                items(all, key = { it.id }) { DeviceCard(it, v.now, v.ivMs) }
             }
         }
     }
 }
 
 @Composable
-private fun DeviceCard(l: Hub.Link, tick: Long) {
-    val now = System.currentTimeMillis()
+private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
+
     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Card).padding(10.dp)) {
         // المعاينة: بتملى الخانة كاملة (بدون أي مربع جوا مربع)
         Box(
@@ -201,7 +218,7 @@ private fun DeviceCard(l: Hub.Link, tick: Long) {
         }
         if (l.connected && l.role == "both" && l.frame != null) {
             val age = (now - l.frameAt) / 1000
-            val late = now - l.frameAt > Hub.previewIvMs * 3
+            val late = now - l.frameAt > ivMs * 3
             Text(
                 if (age <= 0) "آخر صورة: هلأ" else "آخر صورة: قبل $age ث",
                 color = if (late) Accent else TextDim, fontSize = 12.sp,
@@ -252,7 +269,7 @@ private fun Info(k: String, v: String, c: Color) {
 private fun roleText(r: String) = if (r == "both") "كمرة ومايك" else "مايك لاسلكي"
 
 /** المساحة بالجيجا وكم ساعة تسجيل بتكفي (حسب جودة الجوال: نفس أرقام تطبيق الجوال) */
-fun storageText(l: Hub.Link): String {
+fun storageText(l: DevView): String {
     if (l.freeMb < 0) return "—"
     val audioMbH = 44100.0 * 2 * 3600 / 1_048_576 // WAV مونو 16 بت
     val videoBr = when (l.quality) { 480 -> 2_500_000; 1080 -> 12_000_000; else -> 5_000_000 }
