@@ -74,6 +74,22 @@ class SatCfg {
     var zoom = 1f
     var exp = 0
     var torch = false
+    // بروتوكول 2 (تحكم كامل من غرفة التحكم)
+    /** قفل الفوكس بعد ضبطه (ما بيتغيّر لو الشخص تحرك) */
+    var afLock = false
+    /** قفل الإضاءة وقفل توازن الألوان */
+    var aeLock = false
+    var awbLock = false
+    /** توازن الألوان: auto / daylight / cloudy / indoor / fluorescent */
+    var awb = "auto"
+    /** فوكس يدوي بالمسافة (ديوبتر، 0 = لا نهاية)؛ -1 = تلقائي */
+    var focusDist = -1f
+    /** الإطارات بالثانية للتسجيل (24 أو 30) */
+    var fps = 30
+    /** معرّف عدسة معيّنة (واسعة…)؛ "" = الافتراضية للجهة */
+    var lens = ""
+    /** إطفاء الشاشة بعد بدء التسجيل: off / now / 10s */
+    var screenOff = "off"
 
     /** عناوين الجهاز الرئيسي (قد تكون عدة عناوين مفصولة بفاصلة) */
     fun hosts(): List<String> = host.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }
@@ -102,6 +118,14 @@ class SatCfg {
             c.zoom = s.getFloat("zoom", 1f)
             c.exp = s.getInt("exp", 0)
             c.torch = s.getBoolean("torch", false)
+            c.afLock = s.getBoolean("afLock", false)
+            c.aeLock = s.getBoolean("aeLock", false)
+            c.awbLock = s.getBoolean("awbLock", false)
+            c.awb = s.getString("awb", "auto") ?: "auto"
+            c.focusDist = s.getFloat("focusDist", -1f)
+            c.fps = s.getInt("fps", 30)
+            c.lens = s.getString("lens", "") ?: ""
+            c.screenOff = s.getString("screenOff", "off") ?: "off"
             var id = s.getString("devId", null)
             if (id == null) {
                 id = UUID.randomUUID().toString().replace("-", "").substring(0, 12)
@@ -118,6 +142,8 @@ class SatCfg {
                 .putString("orient", c.orient).putString("hubId", c.hubId).putString("hubName", c.hubName)
                 .putInt("camLong", c.camLong).putBoolean("mirror", c.mirror).putInt("aSrc", c.aSrc).putFloat("gain", c.gain)
                 .putInt("rot", c.rot).putFloat("zoom", c.zoom).putInt("exp", c.exp).putBoolean("torch", c.torch)
+                .putBoolean("afLock", c.afLock).putBoolean("aeLock", c.aeLock).putBoolean("awbLock", c.awbLock).putString("awb", c.awb)
+                .putFloat("focusDist", c.focusDist).putInt("fps", c.fps).putString("lens", c.lens).putString("screenOff", c.screenOff)
                 .apply()
         }
     }
@@ -491,6 +517,9 @@ class SatelliteService : LifecycleService() {
         ss.send(SatNet.msg("have").put("s", a))
     }
 
+    @Volatile private var camSeen = -1L
+    @Volatile private var camSeenAt = 0L
+
     private fun reporter(ss: SatSocket) {
         val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
         while (enabled && conn === ss) {
@@ -499,7 +528,21 @@ class SatelliteService : LifecycleService() {
             SatState.level = lvl
             val free = try { StatFs(filesDir.path).availableBytes / 1048576L } catch (_: Throwable) { -1L }
             val bat = try { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (_: Throwable) { -1 }
-            if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", SatState.recording).put("bat", bat).put("free", free).put("ll", if (License.isOwner(this)) -2L else License.remaining(this)))) break
+            val m = SatNet.msg("lvl").put("l", lvl).put("rec", SatState.recording).put("bat", bat).put("free", free).put("ll", if (License.isOwner(this)) -2L else License.remaining(this))
+            // بروتوكول 2: السخونة (0 عادي … 6 طفي)، قوة الواي فاي (dBm)، وهل الكاميرا لسا عم تصوّر وقت التسجيل
+            try { m.put("temp", (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus) } catch (_: Throwable) {}
+            try {
+                @Suppress("DEPRECATION")
+                val r = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).connectionInfo?.rssi
+                if (r != null && r > -127 && r < 0) m.put("rssi", r)
+            } catch (_: Throwable) {}
+            val vc = video?.compositor
+            if (SatState.recording && vc != null) {
+                val now = SystemClock.elapsedRealtime()
+                if (vc.camFrames != camSeen) { camSeen = vc.camFrames; camSeenAt = now }
+                m.put("camOk", now - camSeenAt < 3000)
+            } else camSeenAt = SystemClock.elapsedRealtime()
+            if (!ss.send(m)) break
             if (SatState.recording && free in 0..120) main.post { stopRecording() } // التخزين يكاد يمتلئ: نحفظ ما سُجِّل
             sleepMs(500)
         }
@@ -580,6 +623,11 @@ class SatelliteService : LifecycleService() {
         if (ok && cfg.role == "both") snapPending = true
         sendCfgs(conn)
         refreshPreviewState()
+        // توفير بطارية: إطفاء الشاشة فعليًا بعد البدء (حسب اختيار غرفة التحكم)
+        if (ok && cfg.screenOff != "off") {
+            val delay = if (cfg.screenOff == "10s") 10_000L else 1_500L // فوري = بعد ما الكاميرا تثبت
+            main.postDelayed({ if (SatState.recording && curSession == id) ScreenOff.lock(this) }, delay)
+        }
     }
 
     /** الاتجاه الفعلي: تلقائي = حسب وضع الجوال الآن (ثم يثبت طوال التسجيل) */
@@ -615,7 +663,7 @@ class SatelliteService : LifecycleService() {
         val w = if (cfg.portrait) shortS else longS
         val h = if (cfg.portrait) longS else shortS
         val br = when (shortS) { 480 -> 2_500_000; 1080 -> 12_000_000; else -> 5_000_000 }
-        val v = SatVideoRec(File(dir, "video.mp4"), w, h, 30, br)
+        val v = SatVideoRec(File(dir, "video.mp4"), w, h, if (cfg.fps == 24) 24 else 30, br)
         return try {
             v.prepare()
             video = v
@@ -641,7 +689,9 @@ class SatelliteService : LifecycleService() {
             val ch = androidx.camera.camera2.interop.Camera2CameraInfo.from(info)
             val ext = androidx.camera.camera2.interop.Camera2Interop.Extender(pb)
             val ranges = ch.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-            val best = ranges?.filter { it.upper == 30 && it.lower >= 24 }?.maxByOrNull { it.lower }
+            val want = if (cfg.fps == 24) 24 else 30
+            val best = ranges?.filter { it.upper == want && it.lower >= minOf(24, want) }?.maxByOrNull { it.lower }
+                ?: ranges?.filter { it.upper == 30 && it.lower >= 24 }?.maxByOrNull { it.lower }
             if (best != null) ext.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, best)
             val modes = ch.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
             val on = android.hardware.camera2.CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
@@ -783,7 +833,113 @@ class SatelliteService : LifecycleService() {
 
     // ───────── معاينة حية وتحكم عن بُعد ─────────
 
-    private fun selector() = if (cfg.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+    /** الكاميرا: الأمامية/الخلفية، أو عدسة معيّنة من غرفة التحكم (cfg.lens = معرّف Camera2) إذا بنفس الجهة */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun selector(): CameraSelector {
+        val base = if (cfg.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        val want = cfg.lens
+        if (want.isEmpty()) return base
+        val facing = if (cfg.front) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+        return CameraSelector.Builder().requireLensFacing(facing).addCameraFilter { infos ->
+            val m = infos.filter { try { androidx.camera.camera2.interop.Camera2CameraInfo.from(it).cameraId == want } catch (_: Throwable) { false } }
+            m.ifEmpty { infos.take(1) }
+        }.build()
+    }
+
+    /** العدسات المتاحة: [{id, front, focal}] — للعرض بغرفة التحكم */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun lensList(): org.json.JSONArray {
+        val a = org.json.JSONArray()
+        try {
+            val p = camProvider ?: return a
+            for (info in p.availableCameraInfos) {
+                val c2 = androidx.camera.camera2.interop.Camera2CameraInfo.from(info)
+                val f = c2.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
+                a.put(JSONObject().put("id", c2.cameraId).put("front", info.lensFacing == CameraSelector.LENS_FACING_FRONT).put("focal", f.toDouble()))
+            }
+        } catch (_: Throwable) {}
+        return a
+    }
+
+    @Volatile private var lastAfx = 0.5f
+    @Volatile private var lastAfy = 0.5f
+
+    /** قفل الإضاءة/الألوان، توازن الألوان، والفوكس اليدوي (Camera2) — بيتطبّق بعد كل ربط للكاميرا */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun applyCam2(cam: Camera) {
+        try {
+            val b = androidx.camera.camera2.interop.CaptureRequestOptions.Builder()
+            b.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_LOCK, cfg.aeLock)
+            b.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AWB_LOCK, cfg.awbLock)
+            val awb = when (cfg.awb) {
+                "daylight" -> android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT
+                "cloudy" -> android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+                "indoor" -> android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT
+                "fluorescent" -> android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT
+                else -> android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_AUTO
+            }
+            b.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AWB_MODE, awb)
+            if (cfg.focusDist >= 0f && minFocus(cam) > 0f) {
+                b.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE, android.hardware.camera2.CameraMetadata.CONTROL_AF_MODE_OFF)
+                b.setCaptureRequestOption(android.hardware.camera2.CaptureRequest.LENS_FOCUS_DISTANCE, cfg.focusDist.coerceIn(0f, minFocus(cam)))
+            }
+            androidx.camera.camera2.interop.Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(b.build())
+        } catch (_: Throwable) {}
+        // قفل الفوكس التلقائي: نثبّته على آخر نقطة (أو النص) بدون إلغاء تلقائي
+        if (cfg.focusDist < 0f) {
+            try {
+                if (cfg.afLock) focusAt(lastAfx, lastAfy)
+                else cam.cameraControl.cancelFocusAndMetering()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /** أقرب مسافة فوكس (ديوبتر)؛ 0 = الكاميرا ما بتدعم فوكس يدوي */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun minFocus(cam: Camera?): Float = try {
+        val ci = cam?.cameraInfo ?: camera?.cameraInfo
+        if (ci == null) 0f else androidx.camera.camera2.interop.Camera2CameraInfo.from(ci)
+            .getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+    } catch (_: Throwable) { 0f }
+
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun capsV2(o: JSONObject) {
+        val cam = camera ?: return
+        try {
+            val c2 = androidx.camera.camera2.interop.Camera2CameraInfo.from(cam.cameraInfo)
+            val cc = android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES
+            val fps = c2.getCameraCharacteristic(cc)?.map { it.upper }?.filter { it == 24 || it == 30 }?.distinct()?.sorted() ?: emptyList()
+            val awbModes = c2.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)?.toList() ?: emptyList()
+            val names = org.json.JSONArray().put("auto")
+            if (android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT in awbModes) names.put("daylight")
+            if (android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT in awbModes) names.put("cloudy")
+            if (android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT in awbModes) names.put("indoor")
+            if (android.hardware.camera2.CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT in awbModes) names.put("fluorescent")
+            val aeLockOk = c2.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) ?: false
+            val awbLockOk = c2.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) ?: false
+            val mf = minFocus(cam)
+            o.put("v", 2).put("manualFocus", mf > 0f).put("minFocus", mf.toDouble()).put("fpsRanges", org.json.JSONArray(fps))
+                .put("awbModes", names).put("aeLockOk", aeLockOk).put("awbLockOk", awbLockOk).put("lenses", lensList())
+                .put("lens", c2.cameraId)
+        } catch (_: Throwable) {}
+    }
+
+    /** إعادة تشغيل الكاميرا عن بعد: وقت التسجيل زي قلب الكاميرا (الفترة بتنحفظ للمونتاج) */
+    private fun restartCamera() {
+        if (cfg.role != "both") return
+        val v = video
+        if (SatState.recording && v != null) {
+            val t0 = SystemClock.elapsedRealtimeNanos()
+            val f = LongArray(2) { t0 }
+            flips.add(f); flipPending = f
+            bindCamera(v)
+        } else {
+            try { camProvider?.unbindAll() } catch (_: Throwable) {}
+            analysis = null; camera = null
+            refreshPreviewState()
+        }
+        SatState.status = tx("غرفة التحكم أعادت تشغيل الكاميرا", "The control room restarted the camera")
+    }
 
     /** يجرّب العناوين بالترتيب (الذي نجح آخر مرة أولًا) */
     @Volatile private var goodHost = ""
@@ -943,19 +1099,27 @@ class SatelliteService : LifecycleService() {
             cam.cameraControl.enableTorch(cfg.torch && cam.cameraInfo.hasFlashUnit())
         } catch (_: Throwable) {
         }
+        applyCam2(cam)
     }
 
     /** تركيز بلمسة: (x,y) من 0 لـ 1 على الصورة المسجّلة — بنحوّلها لاتجاه حسّاس الكاميرا */
     private fun focusAt(x: Float, y: Float) {
+        lastAfx = x.coerceIn(0f, 1f); lastAfy = y.coerceIn(0f, 1f)
         val cam = camera ?: return
+        if (cfg.focusDist >= 0f) return // فوكس يدوي بالمسافة: اللمسة ما بتغيّره
         try {
             var sx = x; var sy = y
             if (cfg.portrait) { sx = y; sy = 1f - x }
             if (cfg.front) sy = 1f - sy
             val pt = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(sx.coerceIn(0f, 1f), sy.coerceIn(0f, 1f))
-            cam.cameraControl.startFocusAndMetering(
-                androidx.camera.core.FocusMeteringAction.Builder(pt).setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS).build(),
-            )
+            // زي قبل: اللمسة بتضبط الفوكس والإضاءة والألوان — إلا اللي مقفول منهم
+            var flags = androidx.camera.core.FocusMeteringAction.FLAG_AF
+            if (!cfg.aeLock) flags = flags or androidx.camera.core.FocusMeteringAction.FLAG_AE
+            if (!cfg.awbLock) flags = flags or androidx.camera.core.FocusMeteringAction.FLAG_AWB
+            val fb = androidx.camera.core.FocusMeteringAction.Builder(pt, flags)
+            // مقفول: بيضل على هالنقطة لحد ما ينفك القفل. مش مقفول: بيرجع تلقائي بعد 5 ثواني (زي قبل)
+            if (cfg.afLock) fb.disableAutoCancel() else fb.setAutoCancelDuration(5, java.util.concurrent.TimeUnit.SECONDS)
+            cam.cameraControl.startFocusAndMetering(fb.build())
         } catch (_: Throwable) {}
     }
 
@@ -1010,13 +1174,42 @@ class SatelliteService : LifecycleService() {
         if (m.has("exp")) cfg.exp = m.optInt("exp")
         if (m.has("torch")) cfg.torch = m.optBoolean("torch")
         if (m.has("gain")) { cfg.gain = m.optDouble("gain", 1.0).toFloat().coerceIn(0.1f, 4f); audio?.gain = cfg.gain }
+        // بروتوكول 2
+        if (m.has("afLock")) cfg.afLock = m.optBoolean("afLock")
+        if (m.has("aeLock")) cfg.aeLock = m.optBoolean("aeLock")
+        if (m.has("awbLock")) cfg.awbLock = m.optBoolean("awbLock")
+        if (m.has("awb")) cfg.awb = m.optString("awb", "auto").takeIf { it in setOf("auto", "daylight", "cloudy", "indoor", "fluorescent") } ?: "auto"
+        if (m.has("focusDist")) cfg.focusDist = m.optDouble("focusDist", -1.0).toFloat().let { if (it < 0f) -1f else it }
+        if (m.has("name")) m.optString("name").trim().take(40).takeIf { it.isNotEmpty() }?.let { cfg.name = it }
+        if (!rec) {
+            if (m.has("fps")) { cfg.fps = if (m.optInt("fps", 30) == 24) 24 else 30; rebind = true }
+            if (m.has("lens")) {
+                val want = m.optString("lens")
+                // العدسة بتحدد الجهة كمان (أمامية/خلفية)
+                val ll = lensList()
+                for (i in 0 until ll.length()) ll.optJSONObject(i)?.takeIf { it.optString("id") == want }?.let { cfg.front = it.optBoolean("front") }
+                cfg.lens = want; rebind = true
+            }
+        }
         SatCfg.save(this, cfg)
         video?.compositor?.let { it.cameraAdjust = cfg.rot; it.setCameraMirror(0, cfg.front && cfg.mirror) }
         camera?.let { applyCamControls(it) }
-        if (rebind && !rec && analysis != null) {
-            try { camProvider?.unbindAll() } catch (_: Throwable) {}
-            analysis = null; camera = null
+        if (rebind && !rec) {
+            // كان: بس إذا الكاميرا شغّالة. هلأ كمان لما يصير كاميرا من مايك (قبل كانت المعاينة ما تشتغل لحالها)
+            if (analysis != null) {
+                try { camProvider?.unbindAll() } catch (_: Throwable) {}
+                analysis = null; camera = null
+            }
             refreshPreviewState()
+        }
+        if (m.optBoolean("restartCam")) main.post { restartCamera() }
+        if (m.has("screenOff")) {
+            cfg.screenOff = m.optString("screenOff", "off").takeIf { it in setOf("off", "now", "10s") } ?: "off"
+            SatCfg.save(this, cfg)
+            if (cfg.screenOff != "off" && !ScreenOff.active(this)) ScreenOff.request(this)
+        }
+        if (m.optBoolean("lockNow")) main.post {
+            if (!ScreenOff.lock(this)) SatState.status = tx("وافق على إذن «مسؤول الجهاز» عشان غرفة التحكم تطفّي الشاشة", "Allow “device admin” so the control room can turn the screen off")
         }
         sendCfgs(conn)
     }
@@ -1027,7 +1220,11 @@ class SatelliteService : LifecycleService() {
             SatNet.msg("cfgs").put("front", cfg.front).put("q", cfg.shortSide).put("portrait", cfg.portrait).put("orient", cfg.orient)
                 .put("rot", cfg.rot).put("mirror", cfg.mirror).put("zoom", cfg.zoom.toDouble()).put("exp", cfg.exp)
                 .put("torch", cfg.torch).put("gain", cfg.gain.toDouble()).put("aSrc", cfg.aSrc).put("role", cfg.role)
-                .put("rec", SatState.recording),
+                .put("rec", SatState.recording)
+                // بروتوكول 2
+                .put("v", 2).put("name", cfg.name).put("stab", cfg.stab).put("afLock", cfg.afLock).put("aeLock", cfg.aeLock)
+                .put("awbLock", cfg.awbLock).put("awb", cfg.awb).put("focusDist", cfg.focusDist.toDouble()).put("fps", cfg.fps).put("lens", cfg.lens)
+                .put("screenOff", cfg.screenOff).put("adminOk", ScreenOff.active(this)),
         )
     }
 
@@ -1036,10 +1233,10 @@ class SatelliteService : LifecycleService() {
         val ci = camera?.cameraInfo
         val zs = ci?.zoomState?.value
         val er = ci?.exposureState?.exposureCompensationRange
-        c.send(
-            SatNet.msg("caps").put("zmin", (zs?.minZoomRatio ?: 1f).toDouble()).put("zmax", (zs?.maxZoomRatio ?: 1f).toDouble())
-                .put("emin", er?.lower ?: 0).put("emax", er?.upper ?: 0).put("flash", ci?.hasFlashUnit() ?: false),
-        )
+        val o = SatNet.msg("caps").put("zmin", (zs?.minZoomRatio ?: 1f).toDouble()).put("zmax", (zs?.maxZoomRatio ?: 1f).toDouble())
+            .put("emin", er?.lower ?: 0).put("emax", er?.upper ?: 0).put("flash", ci?.hasFlashUnit() ?: false)
+        capsV2(o)
+        c.send(o)
     }
 
     // ───────── رفع الملفات ─────────

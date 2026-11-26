@@ -6,6 +6,7 @@ import java.io.File
 /** إعدادات البرنامج: ملف JSON صغير بمجلد المستخدم (مش بالمستودع) */
 object Settings {
     val dir: File by lazy {
+        System.getProperty("rr.settings")?.let { return@lazy File(it).also { f -> f.mkdirs() } }
         val base = System.getenv("APPDATA")?.let { File(it) } ?: File(System.getProperty("user.home"), ".config")
         File(base, "ReactionRecorderDesktop").also { it.mkdirs() }
     }

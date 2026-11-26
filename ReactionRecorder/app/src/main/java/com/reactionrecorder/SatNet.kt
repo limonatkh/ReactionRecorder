@@ -85,7 +85,7 @@ class SatSocket(val socket: Socket) {
 
 object SatNet {
     const val PORT = 47600
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** يحوّل الأرقام العربية/الفارسية إلى 0-9 (لوحات المفاتيح العربية) */
     fun normDigits(s: String): String = buildString {

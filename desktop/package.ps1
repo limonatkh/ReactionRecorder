@@ -3,7 +3,7 @@
 # الحل: نشغّله بلغة إنجليزية. الناتج: build\compose\binaries\main\msi\
 $ErrorActionPreference = 'Stop'
 if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot' }
-$env:JAVA_TOOL_OPTIONS = '-Duser.language=en -Duser.country=US -Duser.region=US -Dfile.encoding=UTF-8'
+$env:JAVA_TOOL_OPTIONS = '-Duser.language=en -Duser.country=US -Duser.region=US -Dfile.encoding=UTF-8 -Djava.net.preferIPv4Stack=true'
 Set-Location $PSScriptRoot
 & .\gradlew.bat --stop | Out-Null
 & .\gradlew.bat packageMsi

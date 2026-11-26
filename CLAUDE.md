@@ -5,6 +5,9 @@
 - He often wants an explanation / proposal **before** any change ("ما تعدل، قلي شو منيح"). When he asks for an opinion, answer first and don't edit.
 - Be honest about what was tested and what wasn't. He wants everything simulated/tested before delivery when possible.
 - Target phone: Samsung Galaxy M13. Laptop: Windows.
+- **One Claude Code conversation for the whole project** (decided 2026-11-26, replaces the "two conversations" plan in `docs/HANDOFF.md`): it edits both `ReactionRecorder/` and `desktop/` so cross-app bugs are fixed in one place. A second conversation only for unrelated parallel work, in its own worktree, never on the same files.
+
+- History, decisions and current state from the earlier cloud chat: `docs/HANDOFF.md`.
 
 ## Repo layout
 - `ReactionRecorder/` — the Android app (Kotlin, views built in code, no XML layouts). Main sources in `ReactionRecorder/app/src/main/java/com/reactionrecorder/`.
@@ -25,6 +28,7 @@
 - The laptop is the hub; it speaks `docs/PROTOCOL.md` v1 unchanged, so the current phone app joins it as-is. All UI text is Arabic (RTL). Code copied from the phone app lives in `desktop/.../Net.kt` (to move to `shared/` later).
 - Needs JDK 17 (`JAVA_HOME`). Run: `cd desktop; .\gradlew.bat run`. Tests: `.\gradlew.bat test` (HubTest: real hub + fake device in-process).
 - Fake phone (same protocol, sends JPEG snapshots): `.\gradlew.bat fakeDevice --args="127.0.0.1 PIN [count] [--both] [--test] [--badpin] [--secs=N]"`. Use it before testing with a real phone.
+- Owner's desktop shortcut: `.\install-local.ps1` builds, copies to `%LOCALAPPDATA%\ReactionRecorderControl` and makes the shortcut «غرفة التحكم - ReactionRecorder». Rerun it after every change so the shortcut opens the latest build. Gradle on this laptop needs `-Djava.net.preferIPv4Stack=true` (it's in `gradle.properties`).
 - Installer: `.\package.ps1` → `desktop\build\compose\binaries\main\msi\`. It forces an English locale because jpackage/WiX breaks on Arabic Windows (Arabic digits in WiX ids).
 - Firewall: inbound TCP 47600–47609 is allowed on Private networks, plus from the laptop hotspot range `192.168.137.0/24` on any profile. Café Wi-Fi is usually "Public", so test over the laptop's Mobile Hotspot.
 - Settings (PIN, hub id, preview interval) are stored in `%APPDATA%\ReactionRecorderDesktop\settings.json`, not in the repo.
