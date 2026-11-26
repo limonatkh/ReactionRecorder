@@ -41,6 +41,12 @@ object Hub {
         @Volatile var caps: JSONObject? = null
         @Volatile var addr = ""
         @Volatile var muted = Settings.str("mute_$id") == "true"
+        // للتنبيهات (بروتوكول 2: temp/rssi/camOk؛ الجوالات القديمة ما بتبعتهم)
+        @Volatile var temp = -1
+        @Volatile var rssi = 0
+        @Volatile var camOk: Boolean? = null
+        @Volatile var loudAt = System.currentTimeMillis()
+        @Volatile var clipAt = 0L
         val pending = ConcurrentHashMap<Int, Long>()
         /** عدد الرسائل من كل نوع (للتشخيص بالسجل) */
         val counts = ConcurrentHashMap<String, Int>()
@@ -73,6 +79,9 @@ object Hub {
     /** فترة صور المعاينة بالملّي ثانية (2–5 ثواني) */
     @Volatile var previewIvMs = 3000; private set
     const val PREVIEW_PX = 320
+    /** مستوى أقل من هيك = سكوت؛ وأعلى من هيك = قريب من التشويش (0..32767) */
+    const val SILENT_LEVEL = 400
+    const val CLIP_LEVEL = 32000
 
     val links = ConcurrentHashMap<String, Link>()
     /** بيزيد مع كل تغيير — الواجهة بتعيد الرسم */
@@ -239,6 +248,12 @@ object Hub {
             "have" -> onHave(link, m)
             "lvl" -> {
                 link.level = m.optInt("l")
+                val now = System.currentTimeMillis()
+                if (link.level > SILENT_LEVEL) link.loudAt = now
+                if (link.level >= CLIP_LEVEL) link.clipAt = now
+                link.temp = m.optInt("temp", -1)
+                link.rssi = if (m.has("rssi")) m.optInt("rssi") else 0
+                link.camOk = if (m.has("camOk")) m.optBoolean("camOk") else null
                 val rec = m.optBoolean("rec")
                 val bat = m.optInt("bat", -1)
                 val free = m.optLong("free", -1L)
@@ -348,12 +363,44 @@ object Hub {
      * extra.people: كل كمرة = شخص، ومايكه = مايك الكمبيوتر المربوط فيه إذا في، وإلا مايك نفس الجوال.
      */
     @Synchronized
-    fun startSession(): String? {
+    fun startSession(): String? = startSession(check = false)
+
+    /** آخر «فحص سريع» (5 ثواني لكل الأجهزة، بعدين بتسمع كل مايك) */
+    @Volatile var lastCheck: String? = null; private set
+
+    fun quickCheck(): String? {
+        val sid = startSession(check = true) ?: return null
+        lastCheck = sid
+        exec.execute {
+            try { Thread.sleep(5000) } catch (_: Throwable) {}
+            if (activeSession == sid) stopSession()
+        }
+        return sid
+    }
+
+    /** علامات ⭐ / ✖ وقت التسجيل: marks.json = [{e: وقت المدير ns, k: "star"|"x"}] */
+    @Volatile var marks = 0; private set
+
+    fun mark(kind: String) {
+        val sid = activeSession ?: return
+        try {
+            val f = java.io.File(SessionStore.dir(sid), "marks.json")
+            val a = if (f.exists()) org.json.JSONArray(f.readText()) else org.json.JSONArray()
+            a.put(JSONObject().put("e", System.nanoTime()).put("k", kind))
+            f.writeText(a.toString())
+            marks = a.length()
+            log("mark $kind")
+            changed()
+        } catch (_: Throwable) {}
+    }
+
+    @Synchronized
+    private fun startSession(check: Boolean): String? {
         if (activeSession != null) return activeSession
         val use = usableLinks()
         val mics = LocalMics.active()
         if (use.isEmpty() && mics.isEmpty()) return null
-        val sid = "p" + System.currentTimeMillis()
+        val sid = (if (check) "c" else "p") + System.currentTimeMillis()
         val now = System.nanoTime()
         val people = org.json.JSONArray()
         val usedMics = HashSet<String>()
@@ -368,7 +415,7 @@ object Hub {
 
         SessionStore.create(sid)
         SessionStore.update(sid) { s ->
-            s.kind = "podcast"; s.extra = extra.toString()
+            s.kind = if (check) "check" else "podcast"; s.extra = extra.toString()
             s.startElapsedNs = now + 1_500_000_000L
             for (l in use) {
                 val dv = DevInfo(l.id, l.name, l.role); dv.started = true; dv.useAudio = !l.muted
@@ -384,7 +431,8 @@ object Hub {
         }
         for (m in mics) LocalMics.startRec(m, sid)
         activeSession = sid; lastSession = sid
-        recStartMs = System.currentTimeMillis(); pauseAtMs = 0; pausedMs = 0
+        recStartMs = System.currentTimeMillis(); pauseAtMs = 0; pausedMs = 0; marks = 0
+        for (l in use) { l.loudAt = System.currentTimeMillis(); l.clipAt = 0 }
         for (l in use) l.sock?.send(SatNet.msg("start").put("session", sid))
         log("session $sid started: ${use.size} devices, ${mics.size} pc mics")
         changed()

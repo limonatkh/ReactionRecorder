@@ -44,7 +44,12 @@ fun main(args: Array<String>) {
     val fails = AtomicInteger()
     val threads = (1..count).map { i ->
         Thread {
-            val r = FakeDev(host, pin, "fake-$i", if (count == 1) "جهاز وهمي" else "جهاز وهمي $i", "--both" in args, test, i).run(secs)
+            val d = FakeDev(host, pin, "fake-$i", if (count == 1) "جهاز وهمي" else "جهاز وهمي $i", "--both" in args, test, i)
+            if ("--hot" in args) d.temp = 3
+            if ("--camfail" in args) d.camFail = true
+            if ("--silent" in args) d.silent = true
+            if ("--lowbat" in args) d.batOverride = 8
+            val r = d.run(secs)
             if (!r) fails.incrementAndGet()
         }.also { it.start() }
     }
@@ -77,6 +82,11 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
     private val t0 = System.currentTimeMillis()
     // تسجيل وهمي (زي SatelliteService: بيسجّل عنده، وبيرفع بعد الإيقاف لما المدير يطلب)
     @Volatile var recording = false
+    // للتجربة: مشاكل وهمية عشان نشوف التنبيهات
+    @Volatile var temp = 0
+    @Volatile var camFail = false
+    @Volatile var silent = false
+    @Volatile var batOverride: Int? = null
     @Volatile var curSession = ""
     var recStartNs = 0L; var recStartMs = 0L
     @Volatile var starts = 0; @Volatile var stops = 0; @Volatile var uploads = 0
@@ -156,10 +166,10 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
         ss.send(capsMsg())
         // تقرير الحالة كل نص ثانية (زي الجوال)
         Thread {
-            var bat = 90 - n
+            var bat = batOverride ?: (90 - n)
             while (alive) {
-                val lvl = (Math.random() * 3000).toInt()
-                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L))) break
+                val lvl = if (silent) 0 else (Math.random() * 3000).toInt()
+                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L).put("temp", temp).put("rssi", -60).also { if (recording) it.put("camOk", !camFail) })) break
                 if (Math.random() < 0.01) bat = (bat - 1).coerceAtLeast(5)
                 try { Thread.sleep(500) } catch (_: Throwable) { break }
             }

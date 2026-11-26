@@ -37,6 +37,8 @@ fun SessionBar(v: HubView) {
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
                 ) { Text("ابدأ التسجيل للكل", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.width(10.dp))
+                OutlinedButton(onClick = { Thread { Hub.quickCheck() }.start() }, enabled = on + pcMics > 0) { Text("فحص سريع (5 ثواني)") }
                 Spacer(Modifier.width(16.dp))
                 Text(
                     if (on + pcMics == 0) "وصّل جوال أو افتح مايك من مايكات الكمبيوتر"
@@ -55,7 +57,15 @@ fun SessionBar(v: HubView) {
                 Text(if (v.paused) "موقّف مؤقتًا" else "بيسجّل", color = if (v.paused) Accent else Red, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(14.dp))
                 Text(clock(v.elapsedMs), color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                if (v.isCheck) { Spacer(Modifier.width(12.dp)); Text("فحص سريع — بيوقف لحاله بعد 5 ثواني", color = Accent, fontSize = 14.sp) }
                 Spacer(Modifier.weight(1f))
+                if (!v.isCheck) {
+                    OutlinedButton(onClick = { Hub.mark("star") }) { Text("⭐ لحظة حلوة (F1)") }
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = { Hub.mark("x") }) { Text("✖ بدها قص (F2)") }
+                    if (v.marks > 0) { Spacer(Modifier.width(6.dp)); Text("${v.marks} علامة", color = TextDim, fontSize = 13.sp) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (v.paused) Button(onClick = { Hub.resume() }) { Text("كمّل التسجيل") }
                 else OutlinedButton(onClick = { Hub.pause() }) { Text("إيقاف مؤقت") }
                 Spacer(Modifier.width(10.dp))
@@ -87,8 +97,17 @@ private fun Collected(v: HubView) {
             g.connected -> "عم يبعت…"
             else -> "مقطوع — بيبعت لما يرجع"
         }
-        Text("${g.name}: $t", color = if (g.uploaded) TextDim else TextMain, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${g.name}: $t", color = if (g.uploaded) TextDim else TextMain, fontSize = 13.sp)
+            // الفحص السريع: اسمع صوت كل مايك
+            if (v.isCheck && g.uploaded) TextButton(onClick = { listen(v.lastSession!!, g.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("▶ اسمع", fontSize = 13.sp) }
+        }
     }
+}
+
+private fun listen(sid: String, dev: String) {
+    val f = java.io.File(SessionStore.devDir(sid, dev), "audio.wav")
+    try { java.awt.Desktop.getDesktop().open(f) } catch (_: Throwable) {}
 }
 
 private fun openFolder(sid: String) {

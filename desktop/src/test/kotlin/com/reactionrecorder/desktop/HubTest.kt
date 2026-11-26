@@ -91,6 +91,44 @@ class HubTest {
         Hub.stop()
     }
 
+    /** المرحلة 4: التنبيهات (سخونة، بطارية، كمرة وقفت)، علامات ⭐✖، والفحص السريع */
+    @Test
+    fun alertsMarksAndQuickCheck() {
+        Hub.links.clear(); Hub.start()
+        val host = "127.0.0.1:${Hub.port}"
+        val bad = FakeDev(host, Hub.pin, "bad-dev", "جوال مشاكل", both = true, test = false, n = 4).also { it.temp = 3; it.camFail = true; it.batOverride = 8 }
+        val ok = FakeDev(host, Hub.pin, "ok-dev", "جوال تمام", both = false, test = false, n = 5)
+        val ts = listOf(bad, ok).map { d -> Thread { d.run(22) }.also { it.start() } }
+        Thread.sleep(1500)
+        var keys = Alerts.compute().map { it.key }
+        assertTrue("hot-bad-dev" in keys && "bat-bad-dev" in keys, "تنبيهات قبل التسجيل: $keys")
+        assertTrue(keys.none { it.endsWith("ok-dev") }, "الجوال السليم إله تنبيه: $keys")
+
+        val sid = Hub.startSession()!!
+        Thread.sleep(1500)
+        Hub.mark("star"); Hub.mark("x")
+        keys = Alerts.compute().map { it.key }
+        assertTrue("cam-bad-dev" in keys, "ما طلع تنبيه الكمرة وقفت: $keys")
+        Hub.stopSession()
+        val marks = org.json.JSONArray(java.io.File(SessionStore.dir(sid), "marks.json").readText())
+        assertEquals(2, marks.length()); assertEquals("star", marks.getJSONObject(0).getString("k"))
+
+        // فحص سريع: بيسجّل 5 ثواني وبيوقف لحاله، والملفات بتوصل
+        Thread.sleep(2500)
+        val c = Hub.quickCheck()!!
+        assertTrue(c.startsWith("c"))
+        Thread.sleep(6500)
+        assertEquals(null, Hub.activeSession, "الفحص ما وقف لحاله")
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < 10_000 && SessionStore.load(c)!!.devices.values.any { !it.uploaded }) Thread.sleep(300)
+        val s = SessionStore.load(c)!!
+        assertEquals("check", s.kind)
+        assertTrue(s.devices.values.all { it.uploaded }, "ملفات الفحص ما وصلت")
+        assertTrue(java.io.File(SessionStore.devDir(c, "ok-dev"), "audio.wav").length() > 44)
+        ts.forEach { it.join() }
+        Hub.stop()
+    }
+
     /** مايك الكمبيوتر الحقيقي: بيسجّل WAV بطول صح ومعه meta.json (بيتخطى إذا ما في مايك) */
     @Test
     fun pcMicRecordsWav() {

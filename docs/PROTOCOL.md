@@ -51,5 +51,9 @@ All optional and backward compatible: an old device ignores unknown `cfg` fields
 | hub→dev | `cfg` | `name` | rename the device (max 40 chars) |
 | dev→hub | `cfgs` | `v:2, name, stab, afLock, aeLock, awbLock, awb, focusDist, fps, lens` | current values |
 | dev→hub | `caps` | `v:2, manualFocus, minFocus (diopters), fpsRanges [24,30], awbModes [...], aeLockOk, awbLockOk, lenses [{id, front, focal}], lens` (current id) | abilities of the bound camera (sent after each bind) |
+| hub→dev | `cfg` | `screenOff` = `off` / `now` / `10s`, `lockNow` (true) | turn the screen off for real (DevicePolicyManager.lockNow, device admin with force-lock only; the phone asks once). `screenOff` applies after recording starts |
+| dev→hub | `cfgs` | `screenOff, adminOk` | current screen-off choice; whether the admin permission is granted |
+| dev→hub | `lvl` | `temp` (PowerManager thermal status 0–6), `rssi` (Wi-Fi dBm), `camOk` (while recording: a new camera frame arrived in the last 3 s) | for alerts |
 
-Not yet (stage 4): `screenOff`, `saver`, `lvl.temp/rssi/drops/camOk`, `mark`, `check`.
+Desktop-only (no protocol change): marks ⭐✖ go to `marks.json` in the session (`[{e: hub ns, k: "star"|"x"}]`); "quick check" is a 5 s session with `kind: "check"` and id `c…`.
+Not yet: `saver`, `lvl.drops`.

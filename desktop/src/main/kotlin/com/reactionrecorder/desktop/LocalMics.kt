@@ -23,6 +23,8 @@ object LocalMics {
         /** مربوط بأي كمرة (معرّف جهاز) — "" = لا شي */
         @Volatile var cam = ""
         @Volatile var level = 0
+        @Volatile var loudAt = System.currentTimeMillis()
+        @Volatile var clipAt = 0L
         @Volatile var error = ""
         @Volatile var rate = 44100
         @Volatile var channels = 1
@@ -153,7 +155,12 @@ object LocalMics {
                 i += 2
             }
             n0 += n
-            if (n0 >= m.rate / 10 * 2) { m.level = peak.coerceAtMost(32767); peak = 0; n0 = 0 } // كل 100ms
+            if (n0 >= m.rate / 10 * 2) { // كل 100ms
+                m.level = peak.coerceAtMost(32767); peak = 0; n0 = 0
+                val t = System.currentTimeMillis()
+                if (m.level > Hub.SILENT_LEVEL) m.loudAt = t
+                if (m.level >= Hub.CLIP_LEVEL) m.clipAt = t
+            }
         }
     }
 
@@ -163,6 +170,7 @@ object LocalMics {
     fun startRec(m: Mic, sessionId: String) {
         val dir = SessionStore.devDir(sessionId, m.id)
         m.rec = WavOut(File(dir, "audio.wav"), m.rate)
+        m.loudAt = System.currentTimeMillis(); m.clipAt = 0
     }
 
     /** يوقف ويكتب meta.json (نفس صيغة الجوال) — بيرجع true إذا في صوت انسجل */

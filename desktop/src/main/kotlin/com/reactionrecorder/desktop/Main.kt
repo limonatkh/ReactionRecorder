@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +59,14 @@ fun main() {
             onCloseRequest = { Hub.stop(); exitApplication() },
             title = "ReactionRecorder — غرفة التحكم",
             state = rememberWindowState(width = 1280.dp, height = 820.dp),
+            // علامات وقت التسجيل من الكيبورد: F1 = ⭐ لحظة حلوة، F2 = ✖ بدها قص
+            onPreviewKeyEvent = { e ->
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && Hub.activeSession != null) when (e.key) {
+                    androidx.compose.ui.input.key.Key.F1 -> { Hub.mark("star"); true }
+                    androidx.compose.ui.input.key.Key.F2 -> { Hub.mark("x"); true }
+                    else -> false
+                } else false
+            },
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
@@ -78,13 +88,14 @@ data class DevView(
 data class MicView(val key: String, val id: String, val name: String, val on: Boolean, val cam: String, val level: Int, val error: String, val rec: Boolean)
 
 /** حالة ملفات جهاز بآخر جلسة */
-data class GotView(val name: String, val pc: Boolean, val started: Boolean, val uploaded: Boolean, val connected: Boolean)
+data class GotView(val id: String, val name: String, val pc: Boolean, val started: Boolean, val uploaded: Boolean, val connected: Boolean)
 
 data class HubView(
     val running: Boolean, val error: String, val pin: String, val port: Int, val ivMs: Int,
     val ips: List<SatNet.LocalIp>, val qrText: String, val devices: List<DevView>, val now: Long,
     val session: String?, val elapsedMs: Long, val paused: Boolean, val mics: List<MicView>,
     val lastSession: String?, val got: List<GotView>, val bigId: String?,
+    val alerts: List<Alert>, val marks: Int, val isCheck: Boolean,
 )
 
 fun hubView(): HubView {
@@ -95,11 +106,12 @@ fun hubView(): HubView {
     val mics = LocalMics.mics.values.map { MicView(it.key, it.id, it.name, it.on, it.cam, it.level, it.error, it.rec != null) }.sortedBy { it.key }
     val last = if (Hub.activeSession == null) Hub.lastSession else null
     val got = last?.let { SessionStore.load(it) }?.devices?.values?.map {
-        GotView(it.name, it.id.startsWith("pc-"), it.started, it.uploaded, Hub.links[it.id]?.connected == true)
+        GotView(it.id, it.name, it.id.startsWith("pc-"), it.started, it.uploaded, Hub.links[it.id]?.connected == true)
     } ?: emptyList()
     return HubView(
         Hub.running, Hub.lastError, Hub.pin, Hub.port, Hub.previewIvMs, ips, Hub.qrText(), devs,
         System.currentTimeMillis() / 1000 * 1000, Hub.activeSession, Hub.elapsedMs() / 1000 * 1000, Hub.isPaused(), mics, last, got, Hub.bigId,
+        Alerts.compute(), Hub.marks, (Hub.activeSession ?: last)?.startsWith("c") == true,
     )
 }
 
@@ -192,6 +204,7 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
     val mics = on + pcMics // كل جهاز موصول فيه مايك + مايكات الكمبيوتر المفتوحة
     Column(modifier.fillMaxHeight().padding(20.dp)) {
         SessionBar(v)
+        if (v.alerts.isNotEmpty()) { Spacer(Modifier.height(8.dp)); AlertsBar(v.alerts) }
         Spacer(Modifier.height(12.dp))
         MicsPanel(v)
         Spacer(Modifier.height(12.dp))

@@ -517,6 +517,9 @@ class SatelliteService : LifecycleService() {
         ss.send(SatNet.msg("have").put("s", a))
     }
 
+    @Volatile private var camSeen = -1L
+    @Volatile private var camSeenAt = 0L
+
     private fun reporter(ss: SatSocket) {
         val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
         while (enabled && conn === ss) {
@@ -525,7 +528,21 @@ class SatelliteService : LifecycleService() {
             SatState.level = lvl
             val free = try { StatFs(filesDir.path).availableBytes / 1048576L } catch (_: Throwable) { -1L }
             val bat = try { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (_: Throwable) { -1 }
-            if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", SatState.recording).put("bat", bat).put("free", free).put("ll", if (License.isOwner(this)) -2L else License.remaining(this)))) break
+            val m = SatNet.msg("lvl").put("l", lvl).put("rec", SatState.recording).put("bat", bat).put("free", free).put("ll", if (License.isOwner(this)) -2L else License.remaining(this))
+            // بروتوكول 2: السخونة (0 عادي … 6 طفي)، قوة الواي فاي (dBm)، وهل الكاميرا لسا عم تصوّر وقت التسجيل
+            try { m.put("temp", (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus) } catch (_: Throwable) {}
+            try {
+                @Suppress("DEPRECATION")
+                val r = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).connectionInfo?.rssi
+                if (r != null && r > -127 && r < 0) m.put("rssi", r)
+            } catch (_: Throwable) {}
+            val vc = video?.compositor
+            if (SatState.recording && vc != null) {
+                val now = SystemClock.elapsedRealtime()
+                if (vc.camFrames != camSeen) { camSeen = vc.camFrames; camSeenAt = now }
+                m.put("camOk", now - camSeenAt < 3000)
+            } else camSeenAt = SystemClock.elapsedRealtime()
+            if (!ss.send(m)) break
             if (SatState.recording && free in 0..120) main.post { stopRecording() } // التخزين يكاد يمتلئ: نحفظ ما سُجِّل
             sleepMs(500)
         }

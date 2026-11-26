@@ -180,6 +180,8 @@ class Compositor(
     @Volatile var framesDrawn = 0L
     /** متى وصل أول إطار من الكاميرا (elapsedRealtimeNanos) — قبله الفيديو أسود، والمونتاج بيقصّه */
     @Volatile var firstCamNs = 0L
+    /** صور جديدة وصلت من الكاميرا الأولى (لفحص إنها لسا عم تصوّر، مثلًا والشاشة مطفية) */
+    @Volatile var camFrames = 0L
         private set
 
     /** تهيئة EGL وإنشاء أسطح الكاميرات والمصدر. تُستدعى مرة واحدة وتنتظر حتى الانتهاء. */
@@ -336,6 +338,7 @@ class Compositor(
                 val st = camSt[i] ?: continue
                 st.updateTexImage(); st.getTransformMatrix(camMat[i]); camHas[i] = true
                 if (i == 0 && firstCamNs == 0L) firstCamNs = SystemClock.elapsedRealtimeNanos()
+                if (i == 0) camFrames++
                 val m = camMat[i]
                 camSwaps[i] = abs(m[1]) + abs(m[4]) > abs(m[0]) + abs(m[5])
             }
