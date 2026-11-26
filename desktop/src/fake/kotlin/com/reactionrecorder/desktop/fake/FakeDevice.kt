@@ -153,7 +153,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
         if (w?.optString("t") != "welcome") { println("[$name] FAIL: ما في welcome، الرد: $w"); ss.close(); return false }
         println("[$name] connected to ${w.optString("name")} active='${w.optString("active")}'")
         sendCfgs(ss)
-        ss.send(SatNet.msg("caps").put("zmin", 1.0).put("zmax", 8.0).put("emin", -12).put("emax", 12).put("flash", true))
+        ss.send(capsMsg())
         // تقرير الحالة كل نص ثانية (زي الجوال)
         Thread {
             var bat = 90 - n
@@ -201,6 +201,11 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
                         roleChanged = true
                         println("[$name] role -> $role")
                     }
+                    // بروتوكول 2: زي الجوال، بنحفظ القيم وبنرجّعها بـ cfgs
+                    for (key in m.keys()) if (key !in setOf("t", "role", "afx", "afy", "restartCam")) state.put(key, m.get(key))
+                    if (m.has("afx")) lastTap = "${m.optDouble("afx")},${m.optDouble("afy")}"
+                    if (m.optBoolean("restartCam")) restarts++
+                    cfgCount++
                     sendCfgs(ss)
                 }
                 "start" -> {
@@ -232,13 +237,25 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
         return ok
     }
 
+    /** إعدادات الكمرة الحالية (بروتوكول 1 + 2) */
+    val state: JSONObject = JSONObject().put("front", false).put("q", 720).put("portrait", false).put("orient", "auto").put("rot", 0)
+        .put("mirror", false).put("zoom", 1.0).put("exp", 0).put("torch", false).put("gain", 1.0).put("aSrc", 0)
+        .put("name", name).put("stab", true).put("afLock", false).put("aeLock", false).put("awbLock", false).put("awb", "auto")
+        .put("focusDist", -1.0).put("fps", 30).put("lens", "")
+    @Volatile var lastTap = ""
+    @Volatile var restarts = 0
+    @Volatile var cfgCount = 0
+
     private fun sendCfgs(ss: SatSocket) {
-        ss.send(
-            SatNet.msg("cfgs").put("front", false).put("q", 720).put("portrait", false).put("orient", "auto").put("rot", 0)
-                .put("mirror", false).put("zoom", 1.0).put("exp", 0).put("torch", false).put("gain", 1.0).put("aSrc", 0)
-                .put("role", role).put("rec", false),
-        )
+        val o = JSONObject(state.toString()).put("t", "cfgs").put("role", role).put("rec", recording).put("v", 2)
+        ss.send(o)
     }
+
+    private fun capsMsg(): JSONObject = SatNet.msg("caps").put("zmin", 1.0).put("zmax", 8.0).put("emin", -12).put("emax", 12).put("flash", true)
+        .put("v", 2).put("manualFocus", true).put("minFocus", 10.0).put("fpsRanges", org.json.JSONArray().put(24).put(30))
+        .put("awbModes", org.json.JSONArray().put("auto").put("daylight").put("cloudy").put("indoor").put("fluorescent"))
+        .put("aeLockOk", true).put("awbLockOk", true).put("lens", "0")
+        .put("lenses", org.json.JSONArray().put(JSONObject().put("id", "0").put("front", false).put("focal", 4.2)).put(JSONObject().put("id", "2").put("front", false).put("focal", 1.8)).put(JSONObject().put("id", "1").put("front", true).put("focal", 2.5)))
 
     /** صورة 16:9 ملونة فيها اسم الجهاز والوقت — زي اللي بيبعتها الجوال (JPEG base64) */
     private fun frame(): Triple<Int, Int, String> {

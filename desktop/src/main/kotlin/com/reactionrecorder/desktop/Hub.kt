@@ -40,6 +40,7 @@ object Hub {
         @Volatile var cfgs: JSONObject? = null
         @Volatile var caps: JSONObject? = null
         @Volatile var addr = ""
+        @Volatile var muted = Settings.str("mute_$id") == "true"
         val pending = ConcurrentHashMap<Int, Long>()
         /** عدد الرسائل من كل نوع (للتشخيص بالسجل) */
         val counts = ConcurrentHashMap<String, Int>()
@@ -267,6 +268,7 @@ object Hub {
                     }
                 }
                 link.quality = m.optInt("q", link.quality)
+                m.optString("name").trim().takeIf { it.isNotEmpty() }?.let { link.name = it }
                 changed()
             }
             "caps" -> { link.caps = m; changed() }
@@ -281,6 +283,24 @@ object Hub {
     }
 
     /** يغيّر دور الجهاز: "mic" مايك بس، "both" كمرة ومايك */
+    /** أي إعداد للكمرة/المايك (بروتوكول 1 و 2) — الجهاز بيرد بـ cfgs فيه القيم الحقيقية */
+    fun sendCfg(id: String, o: JSONObject) {
+        val l = links[id] ?: return
+        o.put("t", "cfg")
+        l.sock?.send(o)
+    }
+
+    fun flip(id: String) { links[id]?.sock?.send(SatNet.msg("flip")) }
+
+    /** «ما تستعمل صوته بالمونتاج»: بيضل يسجّل، بس بالجلسة بيتعلّم useAudio = false */
+    fun setMuted(id: String, muted: Boolean) {
+        val l = links[id] ?: return
+        l.muted = muted
+        Settings.put("mute_$id", muted)
+        activeSession?.let { sid -> SessionStore.update(sid) { s -> s.devices[id]?.useAudio = !muted } }
+        changed()
+    }
+
     fun setRole(id: String, role: String) {
         val l = links[id] ?: return
         if (l.recording) return
@@ -334,7 +354,7 @@ object Hub {
             s.kind = "podcast"; s.extra = extra.toString()
             s.startElapsedNs = now + 1_500_000_000L
             for (l in use) {
-                val dv = DevInfo(l.id, l.name, l.role); dv.started = true
+                val dv = DevInfo(l.id, l.name, l.role); dv.started = true; dv.useAudio = !l.muted
                 synchronized(l.recent) { dv.samples.addAll(l.recent) }
                 s.devices[l.id] = dv
             }

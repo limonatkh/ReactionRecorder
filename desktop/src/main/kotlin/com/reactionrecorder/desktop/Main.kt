@@ -72,6 +72,7 @@ data class DevView(
     val id: String, val name: String, val role: String, val connected: Boolean, val recording: Boolean,
     val battery: Int, val freeMb: Long, val quality: Int, val rttMs: Long, val frame: ImageBitmap?, val frameAt: Long,
     val level: Int, val transfer: String, val transferPct: Int,
+    val cfgs: org.json.JSONObject?, val caps: org.json.JSONObject?, val muted: Boolean,
 )
 
 data class MicView(val key: String, val id: String, val name: String, val on: Boolean, val cam: String, val level: Int, val error: String, val rec: Boolean)
@@ -89,7 +90,7 @@ data class HubView(
 fun hubView(): HubView {
     val ips = SatNet.localIps()
     val devs = Hub.links.values.map {
-        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct)
+        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct, it.cfgs, it.caps, it.muted)
     }.sortedWith(compareBy<DevView>({ !it.connected }, { it.name }))
     val mics = LocalMics.mics.values.map { MicView(it.key, it.id, it.name, it.on, it.cam, it.level, it.error, it.rec != null) }.sortedBy { it.key }
     val last = if (Hub.activeSession == null) Hub.lastSession else null
@@ -236,7 +237,7 @@ private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
                 !l.connected -> Text("مقطوع", color = Gray, fontSize = 16.sp)
                 l.role != "both" -> Text("مايك بس — ما في صورة", color = TextDim, fontSize = 15.sp)
                 f == null -> Text("عم نستنى أول صورة…", color = TextDim, fontSize = 15.sp)
-                else -> Image(f, contentDescription = l.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                else -> PreviewImage(l, f)
             }
         }
         if (l.connected && l.role == "both" && l.frame != null) {
@@ -283,6 +284,7 @@ private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
                 TextButton(onClick = { Hub.forget(l.id) }) { Text("شيله من القائمة", fontSize = 13.sp) }
             }
         }
+        if (l.connected) Controls(l)
     }
 }
 

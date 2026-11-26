@@ -1,4 +1,4 @@
-# Hub ↔ device protocol (version 1)
+# Hub ↔ device protocol (version 1, plus version 2 additions at the end)
 
 Read from `SatNet.kt`, `SatHub.kt`, `SatelliteService.kt`. The desktop hub must speak exactly this so the existing Android app connects to it unchanged.
 
@@ -36,3 +36,20 @@ Read from `SatNet.kt`, `SatHub.kt`, `SatelliteService.kt`. The desktop hub must 
 4. hub→dev `done`
 
 Files per device: `audio.wav`, `video.mp4` (cameras), `meta.json` (`startBoot`, video `first` = first camera frame ns, `flips`, clock info).
+
+## Version 2 additions (app 5.9.0, desktop stage 3)
+All optional and backward compatible: an old device ignores unknown `cfg` fields; an old hub ignores the extra `cfgs`/`caps` fields. `hello.ver` = 2.
+
+| dir | t | new fields | meaning |
+|---|---|---|---|
+| hub→dev | `cfg` | `afLock` (bool) | lock focus where it is now (last tap point, or centre); unlock = continuous AF again. While locked, a tap (`afx/afy`) refocuses and stays locked |
+| hub→dev | `cfg` | `focusDist` (float, diopters; 0 = infinity; -1 = auto) | manual focus; ignored if `caps.manualFocus` is false. While manual, taps don't change focus |
+| hub→dev | `cfg` | `aeLock`, `awbLock` (bool) | lock exposure / white balance (Camera2 `CONTROL_AE_LOCK`, `CONTROL_AWB_LOCK`). A tap then meters only what isn't locked |
+| hub→dev | `cfg` | `awb` = `auto` / `daylight` / `cloudy` / `indoor` / `fluorescent` | white-balance mode |
+| hub→dev | `cfg` | `fps` (24 / 30), `lens` (Camera2 id from `caps.lenses`) | not while recording; rebinds the camera. `lens` also sets front/back |
+| hub→dev | `cfg` | `restartCam` (true) | rebind the camera; while recording it is logged like a flip in `meta.json` `flips` |
+| hub→dev | `cfg` | `name` | rename the device (max 40 chars) |
+| dev→hub | `cfgs` | `v:2, name, stab, afLock, aeLock, awbLock, awb, focusDist, fps, lens` | current values |
+| dev→hub | `caps` | `v:2, manualFocus, minFocus (diopters), fpsRanges [24,30], awbModes [...], aeLockOk, awbLockOk, lenses [{id, front, focal}], lens` (current id) | abilities of the bound camera (sent after each bind) |
+
+Not yet (stage 4): `screenOff`, `saver`, `lvl.temp/rssi/drops/camOk`, `mark`, `check`.

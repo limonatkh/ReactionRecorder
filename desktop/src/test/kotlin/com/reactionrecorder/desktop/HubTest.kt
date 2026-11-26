@@ -50,6 +50,42 @@ class HubTest {
         Hub.stop()
     }
 
+    /** المرحلة 3: أوامر التحكم بتوصل والجهاز بيرجّع القيم، والاسم والكتم بيتحدّثوا عند المدير */
+    @Test
+    fun fullControlRoundTrip() {
+        Hub.links.clear(); Hub.start()
+        val dev = FakeDev("127.0.0.1:${Hub.port}", Hub.pin, "ctl-dev", "تحكم", both = true, test = false, n = 3)
+        val t = Thread { dev.run(8) }.also { it.start() }
+        Thread.sleep(1500)
+        val l = Hub.links["ctl-dev"]!!
+        assertEquals(2, l.caps?.optInt("v"), "caps v2 ما وصل")
+        assertTrue(l.caps!!.optBoolean("manualFocus"))
+        val o = org.json.JSONObject().put("afLock", true).put("aeLock", true).put("awb", "cloudy").put("awbLock", true)
+            .put("focusDist", 2.5).put("fps", 24).put("lens", "2").put("zoom", 2.0).put("exp", -3).put("torch", true).put("gain", 1.5).put("aSrc", 2)
+        Hub.sendCfg("ctl-dev", o)
+        Hub.sendCfg("ctl-dev", org.json.JSONObject().put("afx", 0.25).put("afy", 0.75))
+        Hub.sendCfg("ctl-dev", org.json.JSONObject().put("restartCam", true))
+        Hub.sendCfg("ctl-dev", org.json.JSONObject().put("name", "كمرة يمين"))
+        Thread.sleep(800)
+        val c = l.cfgs!!
+        for (k in o.keys()) {
+            if (k == "t") continue
+            val a = o.get(k); val b = c.get(k)
+            if (a is Number) assertEquals(a.toDouble(), (b as Number).toDouble(), 1e-9, "القيمة $k ما رجعت")
+            else assertEquals(a.toString(), b.toString(), "القيمة $k ما رجعت")
+        }
+        assertEquals("0.25,0.75", dev.lastTap)
+        assertEquals(1, dev.restarts)
+        assertEquals("كمرة يمين", l.name, "الاسم ما تحدّث عند المدير")
+        Hub.setMuted("ctl-dev", true)
+        val sid = Hub.startSession()!!
+        assertEquals(false, SessionStore.load(sid)!!.devices["ctl-dev"]!!.useAudio, "الكتم ما انحفظ بالجلسة")
+        Hub.stopSession()
+        Hub.setMuted("ctl-dev", false)
+        t.join()
+        Hub.stop()
+    }
+
     /** مايك الكمبيوتر الحقيقي: بيسجّل WAV بطول صح ومعه meta.json (بيتخطى إذا ما في مايك) */
     @Test
     fun pcMicRecordsWav() {

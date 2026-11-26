@@ -1,0 +1,218 @@
+package com.reactionrecorder.desktop
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONObject
+
+/** إعدادات الواجهة بس (مش بتنبعت للجوال) */
+object UiPrefs {
+    val guides = mutableStateMapOf<String, Boolean>()
+    val open = mutableStateMapOf<String, Boolean>()
+    /** آخر لمسة فوكس: (x, y, وقت) */
+    val tap = mutableStateMapOf<String, Triple<Float, Float, Long>>()
+}
+
+/** صورة المعاينة: لمسة = فوكس على هالنقطة، وخطوط مساعدة (أثلاث) إذا مفعّلة */
+@Composable
+fun PreviewImage(l: DevView, f: ImageBitmap) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val bw = constraints.maxWidth.toFloat(); val bh = constraints.maxHeight.toFloat()
+        val sc = minOf(bw / f.width, bh / f.height)
+        val dw = f.width * sc; val dh = f.height * sc
+        val ox = (bw - dw) / 2; val oy = (bh - dh) / 2
+        Image(
+            f, contentDescription = l.name, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().pointerInput(l.id, f.width, f.height) {
+                detectTapGestures { p ->
+                    val x = ((p.x - ox) / dw).coerceIn(0f, 1f); val y = ((p.y - oy) / dh).coerceIn(0f, 1f)
+                    Hub.sendCfg(l.id, JSONObject().put("afx", x.toDouble()).put("afy", y.toDouble()))
+                    UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+                }
+            },
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            if (UiPrefs.guides[l.id] == true) {
+                val c = Color.White.copy(alpha = 0.45f)
+                for (i in 1..2) {
+                    drawLine(c, Offset(ox + dw * i / 3, oy), Offset(ox + dw * i / 3, oy + dh), 1.5f)
+                    drawLine(c, Offset(ox, oy + dh * i / 3), Offset(ox + dw, oy + dh * i / 3), 1.5f)
+                }
+            }
+            UiPrefs.tap[l.id]?.let { (x, y, t) ->
+                if (System.currentTimeMillis() - t < 2500 || l.cfgs?.optBoolean("afLock") == true)
+                    drawCircle(Accent, 18f, Offset(ox + dw * x, oy + dh * y), style = Stroke(2.5f))
+            }
+        }
+    }
+}
+
+/** لوحة التحكم الكاملة تحت كل جهاز */
+@Composable
+fun Controls(l: DevView) {
+    val open = UiPrefs.open[l.id] == true
+    TextButton(onClick = { UiPrefs.open[l.id] = !open }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+        Text(if (open) "▲ خبّي التحكم" else "▼ تحكم بالكمرة والمايك", fontSize = 13.sp)
+    }
+    if (!open) return
+    val c = l.cfgs ?: JSONObject()
+    val k = l.caps ?: JSONObject()
+    val v2 = c.optInt("v", 1) >= 2
+    val rec = l.recording
+    fun send(vararg kv: Pair<String, Any>) { val o = JSONObject(); for ((a, b) in kv) o.put(a, b); Hub.sendCfg(l.id, o) }
+
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Panel).padding(8.dp)) {
+        NameField(l)
+        if (!v2) Text("تطبيق الجوال قديم: التحكم الكامل (قفل الفوكس والإضاءة…) بده نسخة 5.9.0 أو أحدث.", color = Accent, fontSize = 12.sp)
+
+        if (l.role == "both") {
+            Section("الكمرة")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallBtn("اقلب الكمرة") { Hub.flip(l.id) }
+                if (v2) SmallBtn("أعد تشغيلها") { send("restartCam" to true) }
+                Spacer(Modifier.weight(1f))
+                Toggle("خطوط", UiPrefs.guides[l.id] == true) { UiPrefs.guides[l.id] = it }
+            }
+            if (k.optBoolean("flash")) Toggle("الفلاش", c.optBoolean("torch")) { send("torch" to it) }
+            val zmin = k.optDouble("zmin", 1.0).toFloat(); val zmax = k.optDouble("zmax", 1.0).toFloat()
+            if (zmax > zmin) SliderRow("الزوم", c.optDouble("zoom", 1.0).toFloat(), zmin..zmax, { String.format(java.util.Locale.US, "×%.1f", it) }) { send("zoom" to it.toDouble()) }
+
+            Section("الفوكس")
+            Text("اكبس على الصورة لتضبط الفوكس على نقطة.", color = TextDim, fontSize = 12.sp)
+            val manual = c.optDouble("focusDist", -1.0) >= 0
+            if (v2) Toggle("قفل الفوكس (ما بيتغيّر لو الشخص تحرك)", c.optBoolean("afLock"), enabled = !manual) { send("afLock" to it) }
+            if (v2 && k.optBoolean("manualFocus")) {
+                val mf = k.optDouble("minFocus", 10.0).toFloat()
+                Toggle("فوكس يدوي بالمسافة", manual) { send("focusDist" to if (it) (mf / 4).toDouble() else -1.0) }
+                if (manual) SliderRow("المسافة", c.optDouble("focusDist", 0.0).toFloat(), 0f..mf, ::distText) { send("focusDist" to it.toDouble()) }
+            }
+
+            Section("الإضاءة والألوان")
+            val emin = k.optInt("emin", 0); val emax = k.optInt("emax", 0)
+            if (emax > emin) SliderRow("الإضاءة", c.optInt("exp", 0).toFloat(), emin.toFloat()..emax.toFloat(), { (if (it > 0) "+" else "") + it.toInt() }, steps = emax - emin - 1) { send("exp" to it.toInt()) }
+            if (v2 && k.optBoolean("aeLockOk", true)) Toggle("قفل الإضاءة", c.optBoolean("aeLock")) { send("aeLock" to it) }
+            if (v2) {
+                val modes = k.optJSONArray("awbModes")?.let { a -> List(a.length()) { a.optString(it) } } ?: listOf("auto")
+                Chips(modes, c.optString("awb", "auto"), ::awbText) { send("awb" to it) }
+                if (k.optBoolean("awbLockOk", true)) Toggle("قفل الألوان", c.optBoolean("awbLock")) { send("awbLock" to it) }
+            }
+
+            Section(if (rec) "الصورة (بتتغيّر بس قبل التسجيل)" else "الصورة")
+            Chips(listOf("480", "720", "1080"), c.optInt("q", 720).toString(), { "${it}p" }, enabled = !rec) { send("q" to it.toInt()) }
+            if (v2) {
+                val fps = k.optJSONArray("fpsRanges")?.let { a -> List(a.length()) { a.optInt(it).toString() } }?.ifEmpty { null } ?: listOf("30")
+                Chips(fps, c.optInt("fps", 30).toString(), { "$it إطار" }, enabled = !rec) { send("fps" to it.toInt()) }
+            }
+            Chips(listOf("auto", "portrait", "landscape"), c.optString("orient", "auto"), { mapOf("auto" to "اتجاه تلقائي", "portrait" to "طولي", "landscape" to "عرضي")[it]!! }, enabled = !rec) { send("orient" to it) }
+            if (v2) Toggle("تثبيت الصورة", c.optBoolean("stab", true), enabled = !rec) { send("stab" to it) }
+            if (v2) Lenses(c, k, rec) { send("lens" to it) }
+        }
+
+        Section("المايك")
+        SliderRow("تكبير الصوت", c.optDouble("gain", 1.0).toFloat(), 0.1f..4f, { String.format(java.util.Locale.US, "×%.1f", it) }) { send("gain" to it.toDouble()) }
+        Chips(listOf("0", "1", "2"), c.optInt("aSrc", 0).toString(), { mapOf("0" to "طبيعي", "1" to "المحيط", "2" to "صوته بس")[it]!! }, enabled = !rec) { send("aSrc" to it.toInt()) }
+        Toggle("ما تستعمل صوته بالمونتاج", l.muted) { Hub.setMuted(l.id, it) }
+    }
+}
+
+@Composable
+private fun Lenses(c: JSONObject, k: JSONObject, rec: Boolean, onPick: (String) -> Unit) {
+    val arr = k.optJSONArray("lenses") ?: return
+    val front = c.optBoolean("front")
+    val same = List(arr.length()) { arr.optJSONObject(it) }.filter { it != null && it.optBoolean("front") == front }.sortedBy { it.optDouble("focal") }
+    if (same.size < 2) return
+    val cur = k.optString("lens")
+    val names = same.mapIndexed { i, o -> o.optString("id") to when { i == 0 -> "واسعة"; i == same.size - 1 && same.size > 2 -> "مقرّبة"; else -> "عادية" } + " (${o.optString("id")})" }.toMap()
+    Chips(same.map { it.optString("id") }, cur, { names[it] ?: it }, enabled = !rec, onPick = onPick)
+}
+
+@Composable
+private fun NameField(l: DevView) {
+    var t by remember(l.id) { mutableStateOf(l.name) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("الاسم", color = TextDim, fontSize = 13.sp, modifier = Modifier.width(60.dp))
+        BasicTextField(
+            t, { t = it.take(40) }, singleLine = true, textStyle = TextStyle(color = TextMain, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
+            modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(Card).padding(6.dp),
+        )
+        if (t.trim() != l.name && t.isNotBlank()) SmallBtn("احفظ") { Hub.sendCfg(l.id, JSONObject().put("name", t.trim())) }
+    }
+}
+
+@Composable
+private fun Section(t: String) {
+    Spacer(Modifier.height(6.dp))
+    Text(t, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun SmallBtn(t: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp), modifier = Modifier.padding(end = 6.dp).height(32.dp)) { Text(t, fontSize = 12.sp) }
+}
+
+@Composable
+private fun Toggle(t: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(34.dp)) {
+        Switch(on, onChange, enabled = enabled, modifier = Modifier.padding(end = 6.dp))
+        Text(t, color = if (enabled) TextMain else TextDim, fontSize = 13.sp)
+    }
+}
+
+/** شريط قيمة: بيتحرك محليًا وبيبعت لما تفلته (مش مع كل حركة) */
+@Composable
+private fun SliderRow(t: String, value: Float, range: ClosedFloatingPointRange<Float>, label: (Float) -> String, steps: Int = 0, onDone: (Float) -> Unit) {
+    var v by remember(t) { mutableStateOf(value) }
+    var dragging by remember { mutableStateOf(false) }
+    if (!dragging && v != value) v = value
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(t, color = TextDim, fontSize = 13.sp, modifier = Modifier.width(70.dp))
+        Slider(
+            value = v.coerceIn(range), onValueChange = { dragging = true; v = it }, valueRange = range, steps = steps.coerceAtLeast(0),
+            onValueChangeFinished = { dragging = false; onDone(v) }, modifier = Modifier.weight(1f),
+        )
+        Text(label(v), color = TextMain, fontSize = 13.sp, modifier = Modifier.width(56.dp))
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun Chips(values: List<String>, cur: String, label: (String) -> String, enabled: Boolean = true, onPick: (String) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        for (x in values) {
+            FilterChip(
+                selected = x == cur, onClick = { if (x != cur) onPick(x) }, enabled = enabled,
+                label = { Text(label(x), fontSize = 12.sp) }, modifier = Modifier.padding(end = 4.dp),
+            )
+        }
+    }
+}
+
+private fun awbText(m: String) = when (m) {
+    "daylight" -> "شمس"; "cloudy" -> "غيم"; "indoor" -> "داخلي"; "fluorescent" -> "نيون"; else -> "تلقائي"
+}
+
+/** ديوبتر ← مسافة مفهومة */
+private fun distText(d: Float): String = when {
+    d < 0.05f -> "بعيد"
+    else -> { val m = 1f / d; if (m >= 1f) String.format(java.util.Locale.US, "%.1f م", m) else "${(m * 100).toInt()} سم" }
+}
