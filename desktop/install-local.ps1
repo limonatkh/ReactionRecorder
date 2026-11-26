@@ -8,7 +8,8 @@ Set-Location $PSScriptRoot
 $gradle = if (Test-Path 'C:\tools\gradle-8.10.2\bin\gradle.bat') { 'C:\tools\gradle-8.10.2\bin\gradle.bat' } else { '.\gradlew.bat' }
 & $gradle createDistributable
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-Get-Process | Where-Object { $_.MainWindowTitle -like '*ReactionRecorder*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name 'ReactionRecorder Control' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
 $dest = Join-Path $env:LOCALAPPDATA 'ReactionRecorderControl'
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 Copy-Item -Recurse 'build\compose\binaries\main\app\ReactionRecorder Control' $dest

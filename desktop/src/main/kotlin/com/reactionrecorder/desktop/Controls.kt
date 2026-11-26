@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -69,9 +71,9 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
 
 /** لوحة التحكم الكاملة تحت كل جهاز */
 @Composable
-fun Controls(l: DevView) {
-    val open = UiPrefs.open[l.id] == true
-    TextButton(onClick = { UiPrefs.open[l.id] = !open }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+fun Controls(l: DevView, always: Boolean = false) {
+    val open = always || UiPrefs.open[l.id] == true
+    if (!always) TextButton(onClick = { UiPrefs.open[l.id] = !open }, contentPadding = PaddingValues(horizontal = 6.dp)) {
         Text(if (open) "▲ خبّي التحكم" else "▼ تحكم بالكمرة والمايك", fontSize = 13.sp)
     }
     if (!open) return
@@ -132,6 +134,18 @@ fun Controls(l: DevView) {
         SliderRow("تكبير الصوت", c.optDouble("gain", 1.0).toFloat(), 0.1f..4f, { String.format(java.util.Locale.US, "×%.1f", it) }) { send("gain" to it.toDouble()) }
         Chips(listOf("0", "1", "2"), c.optInt("aSrc", 0).toString(), { mapOf("0" to "طبيعي", "1" to "المحيط", "2" to "صوته بس")[it]!! }, enabled = !rec) { send("aSrc" to it.toInt()) }
         Toggle("ما تستعمل صوته بالمونتاج", l.muted) { Hub.setMuted(l.id, it) }
+
+        Section("شاشة الجوال")
+        if (!v2) Text("بده نسخة 5.9.0 من تطبيق الجوال.", color = TextDim, fontSize = 12.sp)
+        else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallBtn("طفّي الشاشة هلأ") { send("lockNow" to true) }
+            }
+            Text("بعد ما يبلّش التسجيل:", color = TextDim, fontSize = 12.sp)
+            Chips(listOf("off", "now", "10s"), c.optString("screenOff", "off"), { mapOf("off" to "خليها", "now" to "طفّيها فورًا", "10s" to "بعد 10 ثواني")[it]!! }) { send("screenOff" to it) }
+            if (c.has("adminOk") && !c.optBoolean("adminOk")) Text("أول مرة: الجوال رح يطلب إذن «مسؤول الجهاز» عشان يقدر يطفّي الشاشة. وافق عليه مرة وحدة.", color = Accent, fontSize = 12.sp)
+            Text("الشاشة بتنطفي فعليًا (مش تعتيم). التسجيل بيضل شغّال، والجوال بيهزّ لما يبلّش ويوقف.", color = TextDim, fontSize = 12.sp)
+        }
     }
 }
 
@@ -215,4 +229,35 @@ private fun awbText(m: String) = when (m) {
 private fun distText(d: Float): String = when {
     d < 0.05f -> "بعيد"
     else -> { val m = 1f / d; if (m >= 1f) String.format(java.util.Locale.US, "%.1f م", m) else "${(m * 100).toInt()} سم" }
+}
+
+/** المعاينة المكبّرة: بتاخذ مكان الشبكة كلها، والتحكم جنبها. شبه مباشر (كل 150ms) بس لهالجهاز */
+@Composable
+fun BigView(l: DevView, now: Long) {
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { Hub.setBig(null) }) { Text("رجوع لكل الأجهزة") }
+                Spacer(Modifier.width(12.dp))
+                Text(l.name, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(12.dp))
+                val age = if (l.frame != null) now - l.frameAt else -1
+                Text(
+                    when { !l.connected -> "مقطوع"; l.recording -> "بيسجّل — المعاينة أبطأ شوي عشان ما تأثر عالتسجيل"; else -> "شبه مباشر" },
+                    color = if (l.recording) Red else TextDim, fontSize = 13.sp,
+                )
+                if (age > 3000) { Spacer(Modifier.width(8.dp)); Text("الصورة متأخرة ${age / 1000} ث", color = Accent, fontSize = 13.sp) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+                val f = l.frame
+                if (f == null) Text("عم نستنى الصورة…", color = TextDim, fontSize = 16.sp) else PreviewImage(l, f)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            Text("اكبس على الصورة لتضبط الفوكس على هالنقطة.", color = TextDim, fontSize = 13.sp)
+            Controls(l, always = true)
+        }
+    }
 }

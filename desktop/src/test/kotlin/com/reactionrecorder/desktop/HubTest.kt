@@ -77,6 +77,11 @@ class HubTest {
         assertEquals("0.25,0.75", dev.lastTap)
         assertEquals(1, dev.restarts)
         assertEquals("كمرة يمين", l.name, "الاسم ما تحدّث عند المدير")
+        // المعاينة المكبّرة: شبه مباشر لهالجهاز بس، وبترجع لما يرجع
+        Hub.setBig("ctl-dev"); Thread.sleep(400)
+        assertEquals(150, dev.pvIv); assertEquals(480, dev.pvPx)
+        Hub.setBig(null); Thread.sleep(400)
+        assertEquals(Hub.previewIvMs, dev.pvIv); assertEquals(320, dev.pvPx)
         Hub.setMuted("ctl-dev", true)
         val sid = Hub.startSession()!!
         assertEquals(false, SessionStore.load(sid)!!.devices["ctl-dev"]!!.useAudio, "الكتم ما انحفظ بالجلسة")

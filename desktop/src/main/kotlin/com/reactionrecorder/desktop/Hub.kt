@@ -243,7 +243,10 @@ object Hub {
                 val bat = m.optInt("bat", -1)
                 val free = m.optLong("free", -1L)
                 if (rec != link.recording || bat != link.battery || free / 100 != link.freeMb / 100) {
+                    val recChanged = rec != link.recording
                     link.recording = rec; link.battery = bat; link.freeMb = free; changed()
+                    // المكبّر: سرعة المعاينة بتتغيّر مع بدء/وقف التسجيل
+                    if (recChanged && link.id == bigId) sendPv(link)
                 }
             }
             "pvf" -> {
@@ -276,10 +279,24 @@ object Hub {
         }
     }
 
+    /** الجهاز المكبّر على الشاشة: معاينة شبه مباشرة إله بس (والباقي بيضلوا كل 2–5 ثواني) */
+    @Volatile var bigId: String? = null; private set
+
+    fun setBig(id: String?) {
+        val old = bigId
+        bigId = id
+        old?.let { links[it] }?.let { if (it.connected) sendPv(it) }
+        id?.let { links[it] }?.let { if (it.connected) sendPv(it) }
+        changed()
+    }
+
     private fun sendPv(l: Link) {
-        // صورة صغيرة كل 2–5 ثواني، مش بث. بدون صوت وبدون مستوى (ما بنشغّل مايك المراقبة)
-        log("pv -> ${l.name} iv=$previewIvMs")
-        l.sock?.send(SatNet.msg("pv").put("video", true).put("audio", false).put("level", false).put("iv", previewIvMs).put("px", PREVIEW_PX))
+        // عادي: صورة صغيرة كل 2–5 ثواني، مش بث. المكبّر: كل 150ms بـ 480px (أقصى الجوال)، ووقت التسجيل أبطأ شوي (400ms)
+        val big = l.id == bigId
+        val iv = if (big) (if (l.recording) 400 else 150) else previewIvMs
+        val px = if (big) 480 else PREVIEW_PX
+        log("pv -> ${l.name} iv=$iv px=$px")
+        l.sock?.send(SatNet.msg("pv").put("video", true).put("audio", false).put("level", false).put("iv", iv).put("px", px))
     }
 
     /** يغيّر دور الجهاز: "mic" مايك بس، "both" كمرة ومايك */

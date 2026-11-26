@@ -84,7 +84,7 @@ data class HubView(
     val running: Boolean, val error: String, val pin: String, val port: Int, val ivMs: Int,
     val ips: List<SatNet.LocalIp>, val qrText: String, val devices: List<DevView>, val now: Long,
     val session: String?, val elapsedMs: Long, val paused: Boolean, val mics: List<MicView>,
-    val lastSession: String?, val got: List<GotView>,
+    val lastSession: String?, val got: List<GotView>, val bigId: String?,
 )
 
 fun hubView(): HubView {
@@ -99,7 +99,7 @@ fun hubView(): HubView {
     } ?: emptyList()
     return HubView(
         Hub.running, Hub.lastError, Hub.pin, Hub.port, Hub.previewIvMs, ips, Hub.qrText(), devs,
-        System.currentTimeMillis() / 1000 * 1000, Hub.activeSession, Hub.elapsedMs() / 1000 * 1000, Hub.isPaused(), mics, last, got,
+        System.currentTimeMillis() / 1000 * 1000, Hub.activeSession, Hub.elapsedMs() / 1000 * 1000, Hub.isPaused(), mics, last, got, Hub.bigId,
     )
 }
 
@@ -207,7 +207,11 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
             )
         }
         Spacer(Modifier.height(12.dp))
-        if (all.isEmpty()) {
+        val big = v.bigId?.let { id -> all.firstOrNull { it.id == id } }
+        if (big != null) {
+            // المكبّر بياخذ مكان الشبكة كلها (مش مربع فوق مربع)
+            BigView(big, v.now)
+        } else if (all.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("لسا ما في ولا جهاز. امسح الباركود من الجوال.", color = TextDim, fontSize = 18.sp)
             }
@@ -239,6 +243,9 @@ private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
                 f == null -> Text("عم نستنى أول صورة…", color = TextDim, fontSize = 15.sp)
                 else -> PreviewImage(l, f)
             }
+        }
+        if (l.connected && l.role == "both") {
+            TextButton(onClick = { Hub.setBig(l.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("⛶ كبّر المعاينة (شبه مباشر)", fontSize = 13.sp) }
         }
         if (l.connected && l.role == "both" && l.frame != null) {
             val age = (now - l.frameAt) / 1000
