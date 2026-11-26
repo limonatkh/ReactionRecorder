@@ -49,4 +49,83 @@ class HubTest {
         Hub.setPreviewInterval(3000)
         Hub.stop()
     }
+
+    /** مايك الكمبيوتر الحقيقي: بيسجّل WAV بطول صح ومعه meta.json (بيتخطى إذا ما في مايك) */
+    @Test
+    fun pcMicRecordsWav() {
+        LocalMics.refresh()
+        println("pc mics: " + LocalMics.mics.values.joinToString { "'${it.key}'" })
+        val m = LocalMics.mics.values.firstOrNull() ?: run { println("SKIP: no mic"); return }
+        LocalMics.setOn(m, true)
+        assertTrue(m.on, "ما انفتح المايك: ${m.error}")
+        Hub.links.clear(); Hub.start()
+        val sid = Hub.startSession()!!
+        Thread.sleep(3000)
+        Hub.stopSession()
+        LocalMics.setOn(m, false)
+        val wav = java.io.File(SessionStore.devDir(sid, m.id), "audio.wav")
+        val meta = org.json.JSONObject(java.io.File(SessionStore.devDir(sid, m.id), "meta.json").readText())
+        val frames = meta.getJSONObject("audio").getLong("frames")
+        val rate = meta.getJSONObject("audio").getInt("rate")
+        println("pc mic '${m.key}': rate=$rate frames=$frames (${frames * 1000 / rate} ms) wav=${wav.length()} bytes")
+        assertEquals(44L + frames * 2, wav.length())
+        assertTrue(frames * 1000 / rate in 2500..3600, "طول التسجيل غلط: ${frames * 1000 / rate} ms")
+        val s = SessionStore.load(sid)!!
+        assertTrue(s.devices[m.id]!!.uploaded)
+        Hub.stop()
+    }
+
+    /** المرحلة 2: ابدأ للكل، مؤقت، أوقف، والملفات بتوصل (مع رفع بينقطع بالنص وبيكمّل) */
+    @Test
+    fun recordStopAndCollectFiles() {
+        Hub.links.clear()
+        Hub.start()
+        val host = "127.0.0.1:${Hub.port}"
+        val cam = FakeDev(host, Hub.pin, "rec-cam", "كمرة", both = true, test = false, n = 1).also { it.dropFirstUpload = true }
+        val mic = FakeDev(host, Hub.pin, "rec-mic", "مايك", both = false, test = false, n = 2)
+        val threads = listOf(cam, mic).map { d -> Thread { d.run(25) }.also { it.start() } }
+        Thread.sleep(2000)
+        assertEquals(2, Hub.usableLinks().size)
+
+        val sid = Hub.startSession()
+        assertNotNull(sid)
+        Thread.sleep(1500)
+        assertEquals(1, cam.starts); assertEquals(1, mic.starts)
+        Hub.pause(); Thread.sleep(600); Hub.resume()
+        Thread.sleep(2500) // لازم يجي ping كمان مرة عشان تنحفظ عيّنات وقت الجلسة
+        Hub.stopSession()
+
+        // نستنى الرفع (بعد 1.5 ثانية المدير بيطلب الملفات)
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < 15_000) {
+            val s = SessionStore.load(sid)!!
+            if (s.devices.values.all { it.uploaded }) break
+            Thread.sleep(300)
+        }
+        val s = SessionStore.load(sid)!!
+        assertTrue(s.ended && s.endElapsedNs > s.startElapsedNs, "الجلسة ما انقفلت صح")
+        assertEquals("podcast", s.kind)
+        val extra = org.json.JSONObject(s.extra)
+        assertEquals(2, extra.getJSONArray("people").length(), "توزيع الأشخاص غلط: ${s.extra}")
+        for (id in listOf("rec-cam", "rec-mic")) {
+            val dv = s.devices[id]!!
+            assertTrue(dv.started && dv.stopped && dv.uploaded, "$id: started=${dv.started} stopped=${dv.stopped} uploaded=${dv.uploaded}")
+            assertTrue(dv.samples.size >= 3, "$id: عيّنات الساعة قليلة (${dv.samples.size})")
+        }
+        // الملفات نفس الحجم بالزبط
+        for ((d, files) in listOf(cam to listOf("audio.wav", "video.mp4", "meta.json"), mic to listOf("audio.wav", "meta.json"))) {
+            for (f in files) {
+                val src = java.io.File(java.io.File(d.dir, sid), f)
+                val got = java.io.File(SessionStore.devDir(sid!!, d.id), f)
+                assertTrue(got.exists(), "${d.id}/$f ما وصل")
+                assertEquals(src.length(), got.length(), "${d.id}/$f الحجم مختلف")
+                assertTrue(src.readBytes().contentEquals(got.readBytes()), "${d.id}/$f المحتوى مختلف")
+            }
+            assertTrue(!java.io.File(SessionStore.devDir(sid!!, d.id), "video.mp4.part").exists())
+        }
+        val pauses = org.json.JSONArray(java.io.File(SessionStore.dir(sid!!), "pauses.json").readText())
+        assertEquals(1, pauses.length()); assertTrue(pauses.getJSONObject(0).has("b"))
+        threads.forEach { it.join() }
+        Hub.stop()
+    }
 }

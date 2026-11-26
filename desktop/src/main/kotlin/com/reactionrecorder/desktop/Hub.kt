@@ -45,7 +45,22 @@ object Hub {
         val counts = ConcurrentHashMap<String, Int>()
         /** فرق ساعة الجهاز عن ساعة الكمبيوتر (ns) من آخر قياس */
         @Volatile var thetaNs = 0L
+        /** آخر عيّنات الساعة (بتنحط ببداية الجلسة) والعيّنات اللي لسا ما انحفظت */
+        val recent = ArrayList<DevSample>()
+        val unsaved = ArrayList<DevSample>()
+        @Volatile var burst = 0
+        /** شو عم يبعت هلأ (اسم الملف والنسبة) */
+        @Volatile var transfer = ""
+        @Volatile var transferPct = -1
     }
+
+    // ───────── الجلسة ─────────
+    @Volatile var activeSession: String? = null; private set
+    @Volatile var recStartMs = 0L; private set
+    @Volatile var pauseAtMs = 0L; private set
+    @Volatile var pausedMs = 0L; private set
+    /** آخر جلسة (للعرض بعد الإيقاف: تقدّم جمع الملفات) */
+    @Volatile var lastSession: String? = null; private set
 
     @Volatile var running = false; private set
     @Volatile var port = SatNet.PORT; private set
@@ -151,8 +166,7 @@ object Hub {
         if (first == null) { ss.close(); return }
         when (first.optString("t")) {
             "hello" -> control(ss, first, socket.inetAddress?.hostAddress ?: "")
-            // رفع الملفات: المرحلة 2. هلأ ما بنطلب ملفات أصلًا، فبنسكّر بهدوء
-            "upload" -> ss.close()
+            "upload" -> upload(ss, first)
             else -> ss.close()
         }
     }
@@ -175,17 +189,10 @@ object Hub {
         link.connected = true
         link.lastSeen = System.currentTimeMillis()
         log("welcome ${link.name} ($id) role=${link.role} from $addr")
-        ss.send(SatNet.msg("welcome").put("name", hubName).put("active", ""))
+        ss.send(SatNet.msg("welcome").put("name", hubName).put("active", activeSession ?: ""))
         sendPv(link)
         changed()
-        exec.execute {
-            // قياس ساعة مكثّف بعد الربط (زي الجوال)
-            for (i in 0 until 14) {
-                if (link.sock !== ss) return@execute
-                pingOne(link)
-                try { Thread.sleep(80) } catch (_: Throwable) { return@execute }
-            }
-        }
+        exec.execute { onReconnect(link, ss) }
         while (running && link.sock === ss) {
             val m = ss.read() ?: break
             link.lastSeen = System.currentTimeMillis()
@@ -214,7 +221,21 @@ object Hub {
                 if (rtt < 0) return
                 link.rttMs = rtt / 1_000_000L
                 link.thetaNs = ((t2 - t1) + (t3 - t4)) / 2
+                recordSample(link, DevSample((t1 + t4) / 2, link.thetaNs, rtt))
             }
+            "sent" -> {
+                val sid = m.optString("session")
+                SessionStore.update(sid) { s -> s.devices[link.id]?.uploaded = true }
+                link.transfer = ""; link.transferPct = -1
+                log("files complete from ${link.name} for $sid")
+                changed()
+            }
+            "nosession" -> {
+                val sid = m.optString("session")
+                SessionStore.update(sid) { s -> s.devices[link.id]?.let { it.started = false; it.uploaded = true } }
+                changed()
+            }
+            "have" -> onHave(link, m)
             "lvl" -> {
                 link.level = m.optInt("l")
                 val rec = m.optBoolean("rec")
@@ -249,7 +270,6 @@ object Hub {
                 changed()
             }
             "caps" -> { link.caps = m; changed() }
-            // "have": جلسات قديمة على الجوال (من جوال مدير ثاني). ما بنطلبها: مش إلنا.
             else -> {}
         }
     }
@@ -273,6 +293,262 @@ object Hub {
         links.remove(id); changed()
     }
 
+    // ───────── الجلسة: ابدأ / مؤقت / أوقف للكل ─────────
+
+    fun isPaused() = pauseAtMs > 0
+    /** الوقت المسجّل فعليًا بالملّي (بدون الإيقاف المؤقت) */
+    fun elapsedMs(): Long {
+        if (activeSession == null) return 0
+        val now = System.currentTimeMillis()
+        return now - recStartMs - pausedMs - (if (pauseAtMs > 0) now - pauseAtMs else 0)
+    }
+
+    fun usableLinks(): List<Link> = links.values.filter { it.connected }
+
+    /**
+     * يبدأ جلسة لكل الأجهزة الموصولة ومايكات الكمبيوتر المفتوحة.
+     * نفس الجوال: id = "p" + الوقت، kind = podcast، والبداية بعد ثانية ونص (الأجهزة بدها لحظة).
+     * extra.people: كل كمرة = شخص، ومايكه = مايك الكمبيوتر المربوط فيه إذا في، وإلا مايك نفس الجوال.
+     */
+    @Synchronized
+    fun startSession(): String? {
+        if (activeSession != null) return activeSession
+        val use = usableLinks()
+        val mics = LocalMics.active()
+        if (use.isEmpty() && mics.isEmpty()) return null
+        val sid = "p" + System.currentTimeMillis()
+        val now = System.nanoTime()
+        val people = org.json.JSONArray()
+        val usedMics = HashSet<String>()
+        for (l in use.filter { it.role == "both" }) {
+            val lm = mics.firstOrNull { it.cam == l.id }
+            if (lm != null) usedMics += lm.id
+            people.put(JSONObject().put("n", l.name).put("c", l.id).put("m", lm?.id ?: l.id))
+        }
+        for (l in use.filter { it.role != "both" }) people.put(JSONObject().put("n", l.name).put("c", "").put("m", l.id))
+        for (m in mics) if (m.id !in usedMics) people.put(JSONObject().put("n", m.name).put("c", "").put("m", m.id))
+        val extra = JSONObject().put("people", people).put("wides", org.json.JSONArray()).put("hubClock", "pc").put("madeBy", "desktop")
+
+        SessionStore.create(sid)
+        SessionStore.update(sid) { s ->
+            s.kind = "podcast"; s.extra = extra.toString()
+            s.startElapsedNs = now + 1_500_000_000L
+            for (l in use) {
+                val dv = DevInfo(l.id, l.name, l.role); dv.started = true
+                synchronized(l.recent) { dv.samples.addAll(l.recent) }
+                s.devices[l.id] = dv
+            }
+            for (m in mics) {
+                // مايك الكمبيوتر على نفس الساعة: الفرق صفر
+                val dv = DevInfo(m.id, m.name, "mic"); dv.started = true
+                dv.samples.add(DevSample(now, 0, 0))
+                s.devices[m.id] = dv
+            }
+        }
+        for (m in mics) LocalMics.startRec(m, sid)
+        activeSession = sid; lastSession = sid
+        recStartMs = System.currentTimeMillis(); pauseAtMs = 0; pausedMs = 0
+        for (l in use) l.sock?.send(SatNet.msg("start").put("session", sid))
+        log("session $sid started: ${use.size} devices, ${mics.size} pc mics")
+        changed()
+        return sid
+    }
+
+    /** إيقاف مؤقت: الأجهزة بتضل تسجّل، وبنعلّم الفترة بـ pauses.json (نفس الجوال) فبتنقص بالمونتاج لحالها */
+    @Synchronized
+    fun pause() {
+        val sid = activeSession ?: return
+        if (pauseAtMs > 0) return
+        pauseAtMs = System.currentTimeMillis()
+        editPauses(sid) { it.put(JSONObject().put("a", System.nanoTime())) }
+        changed()
+    }
+
+    @Synchronized
+    fun resume() {
+        val sid = activeSession ?: return
+        if (pauseAtMs <= 0) return
+        pausedMs += System.currentTimeMillis() - pauseAtMs
+        pauseAtMs = 0
+        val now = System.nanoTime()
+        editPauses(sid) { a -> if (a.length() > 0) a.getJSONObject(a.length() - 1).let { o -> if (!o.has("b")) o.put("b", now) } }
+        changed()
+    }
+
+    private fun editPauses(sid: String, f: (org.json.JSONArray) -> Unit) {
+        try {
+            val file = java.io.File(SessionStore.dir(sid), "pauses.json")
+            val a = if (file.exists()) org.json.JSONArray(file.readText()) else org.json.JSONArray()
+            f(a)
+            file.writeText(a.toString())
+        } catch (_: Throwable) {}
+    }
+
+    @Synchronized
+    fun stopSession() {
+        val sid = activeSession ?: return
+        if (pauseAtMs > 0) resume()
+        flushSamples()
+        val end = System.nanoTime()
+        activeSession = null
+        val toStop = ArrayList<Link>()
+        SessionStore.update(sid) { s ->
+            s.endElapsedNs = end; s.ended = true
+            for (dv in s.devices.values) {
+                val l = links[dv.id]
+                if (l != null && l.connected) { toStop.add(l); dv.stopped = true }
+            }
+        }
+        for (l in toStop) l.sock?.send(SatNet.msg("stop").put("session", sid))
+        // مايكات الكمبيوتر: الملف جاهز فورًا
+        for (m in LocalMics.mics.values) if (m.rec != null) {
+            val ok = LocalMics.stopRec(m, sid)
+            SessionStore.update(sid) { s -> s.devices[m.id]?.let { it.stopped = true; it.uploaded = true; if (!ok) it.started = false } }
+        }
+        log("session $sid stopped")
+        changed()
+        exec.execute {
+            try { Thread.sleep(1500) } catch (_: Throwable) {}
+            requestFiles(sid)
+        }
+    }
+
+    /** يطلب من الأجهزة الموصولة ترفع ملفات هالجلسة */
+    fun requestFiles(sid: String) {
+        val s = SessionStore.load(sid) ?: return
+        for (dv in s.devices.values) {
+            if (!dv.started || dv.uploaded) continue
+            val l = links[dv.id] ?: continue
+            if (!l.connected) continue
+            if (!dv.stopped) {
+                l.sock?.send(SatNet.msg("stop").put("session", sid))
+                SessionStore.update(sid) { x -> x.devices[dv.id]?.stopped = true }
+            }
+            l.sock?.send(SatNet.msg("send").put("session", sid))
+        }
+    }
+
+    private fun recordSample(link: Link, smp: DevSample) {
+        synchronized(link.recent) {
+            link.recent.add(smp)
+            if (link.recent.size > 12) link.recent.removeAt(0)
+        }
+        if (activeSession != null || link.burst > 0) {
+            if (link.burst > 0) link.burst--
+            synchronized(link.unsaved) { link.unsaved.add(smp) }
+        }
+    }
+
+    /** بنحفظ العيّنات كل كم ثانية (مش مع كل رد) عشان ما نكتب الملف 4 مرات بالثانية */
+    private fun flushSamples() {
+        val act = activeSession
+        for (l in links.values) {
+            val batch = synchronized(l.unsaved) { ArrayList(l.unsaved).also { l.unsaved.clear() } }
+            if (batch.isEmpty()) continue
+            if (act != null) SessionStore.addSamples(act, l.id, batch)
+            // بعد رجوع الاتصال: نفس العيّنات للجلسات اللي ملفاتها لسا ناقصة (زي الجوال)
+            for (s in SessionStore.pendingFor(l.id)) if (s.id != act) SessionStore.addSamples(s.id, l.id, batch)
+        }
+    }
+
+    /** بعد (إعادة) الاتصال: قياس ساعة مكثّف، بعدين نوقف أي إشي ضل يسجّل، ونطلب الملفات الناقصة */
+    private fun onReconnect(link: Link, ss: SatSocket) {
+        link.burst = 14
+        for (i in 0 until 14) {
+            if (link.sock !== ss) return
+            pingOne(link)
+            try { Thread.sleep(80) } catch (_: Throwable) { return }
+        }
+        val act = activeSession
+        for (s in SessionStore.pendingFor(link.id)) {
+            if (s.id == act || !s.ended) continue
+            val dv = s.devices[link.id] ?: continue
+            if (!dv.stopped) {
+                ss.send(SatNet.msg("stop").put("session", s.id))
+                SessionStore.update(s.id) { x -> x.devices[link.id]?.stopped = true }
+            }
+            ss.send(SatNet.msg("send").put("session", s.id))
+        }
+    }
+
+    /** الجهاز بيخبرنا بتسجيلات عنده ما انبعتت: بنطلب بس اللي إلها جلسة عنا (جلسات جوال مدير ثاني مش إلنا) */
+    private fun onHave(link: Link, m: JSONObject) {
+        val arr = m.optJSONArray("s") ?: return
+        val act = activeSession
+        for (i in 0 until arr.length()) {
+            val sid = SessionStore.safe(arr.optString(i))
+            if (sid.isBlank() || sid == act) continue
+            val s = SessionStore.load(sid) ?: continue
+            var need = false
+            SessionStore.update(sid) { x ->
+                var dv = x.devices[link.id]
+                if (dv == null) {
+                    dv = DevInfo(link.id, link.name, link.role); dv.started = true
+                    synchronized(link.recent) { dv.samples.addAll(link.recent) }
+                    x.devices[link.id] = dv
+                }
+                if (!dv.uploaded) { dv.started = true; need = true }
+            }
+            if (need && s.ended) link.sock?.send(SatNet.msg("send").put("session", sid))
+        }
+    }
+
+    // ───────── استقبال الملفات (نفس SatHub: resume ثم بايتات خام ثم done) ─────────
+
+    private fun upload(ss: SatSocket, h: JSONObject) {
+        try {
+            if (SatNet.normDigits(h.optString("pin")) != pin) { ss.close(); return }
+            val sid = SessionStore.safe(h.optString("session"))
+            val dev = h.optString("dev")
+            val name = java.io.File(h.optString("name")).name
+            val size = h.optLong("size")
+            if (SessionStore.load(sid) == null) { log("upload for unknown session $sid from $dev — refused"); ss.close(); return }
+            val link = links[dev]
+            val dir = SessionStore.devDir(sid, dev)
+            val part = java.io.File(dir, "$name.part")
+            val fin = java.io.File(dir, name)
+            try { ss.socket.soTimeout = 20_000 } catch (_: Throwable) {}
+            if (fin.exists() && fin.length() == size) {
+                ss.send(SatNet.msg("resume").put("offset", size)); ss.send(SatNet.msg("done")); ss.close(); return
+            }
+            var have = if (part.exists()) part.length() else 0L
+            if (have > size) { part.delete(); have = 0L }
+            ss.send(SatNet.msg("resume").put("offset", have))
+            val input = ss.socket.getInputStream()
+            val buf = ByteArray(64 * 1024)
+            var left = size - have
+            var got = have
+            var lastUi = 0L
+            java.io.RandomAccessFile(part, "rw").use { raf ->
+                raf.seek(have)
+                while (left > 0) {
+                    val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    if (n < 0) throw java.io.IOException("connection lost")
+                    raf.write(buf, 0, n)
+                    left -= n; got += n
+                    val now = System.currentTimeMillis()
+                    if (link != null && now - lastUi > 300) {
+                        lastUi = now
+                        link.transfer = name
+                        link.transferPct = if (size > 0) (got * 100 / size).toInt() else 100
+                        changed()
+                    }
+                }
+            }
+            if (fin.exists()) fin.delete()
+            part.renameTo(fin)
+            ss.send(SatNet.msg("done"))
+            log("received $name (${size / 1024} KB) from ${link?.name ?: dev}")
+            link?.let { it.transfer = ""; it.transferPct = -1 }
+            changed()
+        } catch (t: Throwable) {
+            // انقطع الرفع: الجهاز بيرجع يحاول ويكمّل من مكان ما وقف
+            log("upload interrupted: ${t.message}")
+        } finally {
+            ss.close()
+        }
+    }
+
     private fun pingOne(l: Link) {
         val s = l.sock ?: return
         val id = seq.getAndIncrement()
@@ -284,9 +560,11 @@ object Hub {
 
     /** إذا جهاز ما حكى 12 ثانية بنعتبره مقطوع (المهلة على القراءة 10 ثواني أصلًا) */
     private var lastStats = 0L
+    private var lastFlush = 0L
 
     private fun watchdog() {
         val now = System.currentTimeMillis()
+        if (now - lastFlush > 3_000) { lastFlush = now; flushSamples() }
         if (now - lastStats > 10_000) {
             lastStats = now
             for (l in links.values) if (l.connected) log("stats ${l.name}: ${l.counts}")

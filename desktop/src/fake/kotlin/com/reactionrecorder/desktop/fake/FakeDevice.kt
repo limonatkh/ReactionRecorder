@@ -75,6 +75,73 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
     var roleChanged = false
     var framesSent = 0
     private val t0 = System.currentTimeMillis()
+    // تسجيل وهمي (زي SatelliteService: بيسجّل عنده، وبيرفع بعد الإيقاف لما المدير يطلب)
+    @Volatile var recording = false
+    @Volatile var curSession = ""
+    var recStartNs = 0L; var recStartMs = 0L
+    @Volatile var starts = 0; @Volatile var stops = 0; @Volatile var uploads = 0
+    /** للتجربة: أول رفع بينقطع بالنص (عشان نجرب الإكمال من مكان ما وقف) */
+    var dropFirstUpload = false
+    val dir: java.io.File = java.io.File(System.getProperty("java.io.tmpdir"), "rr-fake-$id").also { it.mkdirs() }
+
+    private fun writeFiles(sid: String, ms: Long) {
+        val d = java.io.File(dir, sid).also { it.mkdirs() }
+        // صوت: نغمة 440Hz بطول التسجيل
+        val frames = (ms * 44100 / 1000).coerceAtLeast(4410)
+        val pcm = java.io.ByteArrayOutputStream()
+        val bb = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()); bb.putInt((36 + frames * 2).toInt()); bb.put("WAVE".toByteArray()); bb.put("fmt ".toByteArray())
+        bb.putInt(16); bb.putShort(1); bb.putShort(1); bb.putInt(44100); bb.putInt(88200); bb.putShort(2); bb.putShort(16)
+        bb.put("data".toByteArray()); bb.putInt((frames * 2).toInt())
+        pcm.write(bb.array())
+        for (i in 0 until frames) { val s = (Math.sin(i * 2 * Math.PI * 440 / 44100) * 8000).toInt(); pcm.write(s and 0xFF); pcm.write((s shr 8) and 0xFF) }
+        java.io.File(d, "audio.wav").writeBytes(pcm.toByteArray())
+        if (role == "both") java.io.File(d, "video.mp4").writeBytes(ByteArray(3_000_000) { (it * 31 + n).toByte() })
+        java.io.File(d, "meta.json").writeText(
+            JSONObject().put("v", 1).put("session", sid).put("dev", id).put("role", role).put("name", name)
+                .put("audio", JSONObject().put("file", "audio.wav").put("rate", 44100).put("frames", frames).put("f0", 0).put("t0", recStartNs).put("f1", frames).put("t1", recStartNs + ms * 1_000_000).put("tsOk", true).put("fallbackStart", recStartNs))
+                .toString(),
+        )
+    }
+
+    private fun uploadSession(ctl: SatSocket, sid: String) {
+        val d = java.io.File(dir, sid)
+        if (!d.exists()) { ctl.send(SatNet.msg("nosession").put("session", sid)); return }
+        for (f in listOf("audio.wav", "video.mp4", "meta.json").map { java.io.File(d, it) }.filter { it.exists() }) {
+            var ok = false; var tries = 0
+            while (!ok && tries < 3) { tries++; ok = uploadFile(sid, f) }
+            if (!ok) { println("[$name] upload FAILED ${f.name}"); return }
+        }
+        ctl.send(SatNet.msg("sent").put("session", sid))
+        uploads++
+        println("[$name] sent $sid")
+    }
+
+    private fun uploadFile(sid: String, f: java.io.File): Boolean = try {
+        val ss = open(host)
+        ss.socket.soTimeout = 20_000
+        ss.send(SatNet.msg("upload").put("pin", pin).put("dev", id).put("session", sid).put("name", f.name).put("size", f.length()))
+        val r = ss.read()
+        if (r?.optString("t") == "done") { ss.close(); true } else {
+            val off = r?.optLong("offset", 0L) ?: 0L
+            val out = ss.socket.getOutputStream()
+            java.io.RandomAccessFile(f, "r").use { raf ->
+                raf.seek(off)
+                val buf = ByteArray(64 * 1024)
+                var sent = off
+                val cut = if (dropFirstUpload && f.name != "meta.json") f.length() / 2 else Long.MAX_VALUE
+                while (true) {
+                    val n = raf.read(buf); if (n < 0) break
+                    out.write(buf, 0, n); sent += n
+                    if (sent >= cut) { dropFirstUpload = false; out.flush(); println("[$name] (test) cutting upload of ${f.name} at $sent"); ss.close(); return false }
+                }
+                out.flush()
+            }
+            val d = ss.read()
+            ss.close()
+            d?.optString("t") == "done"
+        }
+    } catch (t: Throwable) { println("[$name] upload error ${f.name}: ${t.message}"); false }
 
     fun run(secs: Int): Boolean {
         val ss = try { open(host) } catch (t: Throwable) { println("[$name] FAIL: ما قدرت أتصل: ${t.message}"); return false }
@@ -92,7 +159,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
             var bat = 90 - n
             while (alive) {
                 val lvl = (Math.random() * 3000).toInt()
-                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", false).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L))) break
+                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L))) break
                 if (Math.random() < 0.01) bat = (bat - 1).coerceAtLeast(5)
                 try { Thread.sleep(500) } catch (_: Throwable) { break }
             }
@@ -136,7 +203,24 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
                     }
                     sendCfgs(ss)
                 }
-                "start", "stop", "send", "flip" -> println("[$name] got ${m.optString("t")} (مش متوقع بالمرحلة 1)")
+                "start" -> {
+                    val sid = m.optString("session")
+                    if (recording && curSession == sid) continue
+                    curSession = sid; recording = true; recStartNs = System.nanoTime(); recStartMs = System.currentTimeMillis()
+                    starts++
+                    println("[$name] start $sid")
+                }
+                "stop" -> if (recording) {
+                    recording = false
+                    writeFiles(curSession, System.currentTimeMillis() - recStartMs)
+                    stops++
+                    println("[$name] stop $curSession")
+                }
+                "send" -> {
+                    val sid = m.optString("session")
+                    Thread { uploadSession(ss, sid) }.also { it.isDaemon = true }.start()
+                }
+                "flip" -> println("[$name] got flip")
             }
         }
         alive = false

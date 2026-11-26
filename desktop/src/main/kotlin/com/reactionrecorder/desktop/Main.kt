@@ -39,18 +39,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.awt.image.BufferedImage
 
-private val Bg = Color(0xFF14161B)
-private val Panel = Color(0xFF1E2128)
-private val Card = Color(0xFF252932)
-private val TextMain = Color(0xFFEDEFF3)
-private val TextDim = Color(0xFF9AA1AE)
-private val Green = Color(0xFF3DDC84)
-private val Red = Color(0xFFFF5252)
-private val Gray = Color(0xFF7A808C)
-private val Accent = Color(0xFFFFC83D)
+internal val Bg = Color(0xFF14161B)
+internal val Panel = Color(0xFF1E2128)
+internal val Card = Color(0xFF252932)
+internal val TextMain = Color(0xFFEDEFF3)
+internal val TextDim = Color(0xFF9AA1AE)
+internal val Green = Color(0xFF3DDC84)
+internal val Red = Color(0xFFFF5252)
+internal val Gray = Color(0xFF7A808C)
+internal val Accent = Color(0xFFFFC83D)
 
 fun main() {
     Hub.start()
+    try { LocalMics.refresh() } catch (t: Throwable) { Hub.log("mics: ${t.message}") }
     application {
         Window(
             onCloseRequest = { Hub.stop(); exitApplication() },
@@ -70,19 +71,35 @@ fun main() {
 data class DevView(
     val id: String, val name: String, val role: String, val connected: Boolean, val recording: Boolean,
     val battery: Int, val freeMb: Long, val quality: Int, val rttMs: Long, val frame: ImageBitmap?, val frameAt: Long,
+    val level: Int, val transfer: String, val transferPct: Int,
 )
+
+data class MicView(val key: String, val id: String, val name: String, val on: Boolean, val cam: String, val level: Int, val error: String, val rec: Boolean)
+
+/** حالة ملفات جهاز بآخر جلسة */
+data class GotView(val name: String, val pc: Boolean, val started: Boolean, val uploaded: Boolean, val connected: Boolean)
 
 data class HubView(
     val running: Boolean, val error: String, val pin: String, val port: Int, val ivMs: Int,
     val ips: List<SatNet.LocalIp>, val qrText: String, val devices: List<DevView>, val now: Long,
+    val session: String?, val elapsedMs: Long, val paused: Boolean, val mics: List<MicView>,
+    val lastSession: String?, val got: List<GotView>,
 )
 
 fun hubView(): HubView {
     val ips = SatNet.localIps()
     val devs = Hub.links.values.map {
-        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt)
+        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct)
     }.sortedWith(compareBy<DevView>({ !it.connected }, { it.name }))
-    return HubView(Hub.running, Hub.lastError, Hub.pin, Hub.port, Hub.previewIvMs, ips, Hub.qrText(), devs, System.currentTimeMillis() / 1000 * 1000)
+    val mics = LocalMics.mics.values.map { MicView(it.key, it.id, it.name, it.on, it.cam, it.level, it.error, it.rec != null) }.sortedBy { it.key }
+    val last = if (Hub.activeSession == null) Hub.lastSession else null
+    val got = last?.let { SessionStore.load(it) }?.devices?.values?.map {
+        GotView(it.name, it.id.startsWith("pc-"), it.started, it.uploaded, Hub.links[it.id]?.connected == true)
+    } ?: emptyList()
+    return HubView(
+        Hub.running, Hub.lastError, Hub.pin, Hub.port, Hub.previewIvMs, ips, Hub.qrText(), devs,
+        System.currentTimeMillis() / 1000 * 1000, Hub.activeSession, Hub.elapsedMs() / 1000 * 1000, Hub.isPaused(), mics, last, got,
+    )
 }
 
 @Composable
@@ -91,7 +108,8 @@ fun App() {
     var view by remember { mutableStateOf(hubView()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(500)
+            // مستوى المايكات بدّه تحديث أسرع شوي
+            delay(250)
             view = withContext(Dispatchers.IO) { hubView() }
         }
     }
@@ -169,8 +187,13 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
     val all = v.devices
     val on = all.count { it.connected }
     val cams = all.count { it.connected && it.role == "both" }
-    val mics = on // كل جهاز موصول فيه مايك
+    val pcMics = v.mics.count { it.on }
+    val mics = on + pcMics // كل جهاز موصول فيه مايك + مايكات الكمبيوتر المفتوحة
     Column(modifier.fillMaxHeight().padding(20.dp)) {
+        SessionBar(v)
+        Spacer(Modifier.height(12.dp))
+        MicsPanel(v)
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("الأجهزة", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(16.dp))
@@ -247,6 +270,11 @@ private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
                 }
             }
         }
+        if (l.transfer.isNotEmpty()) {
+            Text("عم يبعت ${fileLabel(l.transfer)}: ${l.transferPct}%", color = Accent, fontSize = 13.sp)
+            LinearProgressIndicator(progress = { (l.transferPct.coerceIn(0, 100)) / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp))
+        }
+        if (l.recording) LevelBar(l.level)
         Info("البطارية", if (l.battery >= 0) "${l.battery}%" else "—", if (l.battery in 0..15) Red else TextMain)
         Info("المساحة", storageText(l), if (l.freeMb in 0..2000) Accent else TextMain)
         if (l.connected) Info("الشبكة", netText(l.rttMs), TextMain)
@@ -259,7 +287,7 @@ private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
 }
 
 @Composable
-private fun Info(k: String, v: String, c: Color) {
+internal fun Info(k: String, v: String, c: Color) {
     Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         Text(k, color = TextDim, fontSize = 13.sp, modifier = Modifier.width(80.dp))
         Text(v, color = c, fontSize = 14.sp)

@@ -32,7 +32,13 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // التجارب ما بتلمس إعدادات ولا تسجيلات صاحب الجهاز
+    val tmp = layout.buildDirectory.dir("test-data").get().asFile
+    systemProperty("rr.sessions", File(tmp, "sessions").absolutePath)
+    systemProperty("rr.settings", File(tmp, "settings").absolutePath)
+}
 
 // ./gradlew fakeDevice --args="127.0.0.1 1234 اسم"
 tasks.register<JavaExec>("fakeDevice") {
