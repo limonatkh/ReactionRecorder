@@ -4,7 +4,7 @@ Read from `SatNet.kt`, `SatHub.kt`, `SatelliteService.kt`. The desktop hub must 
 
 ## Transport
 - TCP, default port **47600** (`SatNet.PORT`). Each message is one JSON object on one line (UTF-8, `\n`). Field `"t"` is the type.
-- Pairing QR (`SatNet.qrPayload`) carries the hub addresses (`host:port`, several IPs), the 6-digit PIN, hub id and hub name. Phones without the app get it from the hub's small web page (`AppShare`).
+- Pairing QR (`SatNet.qrPayload`) carries the hub addresses (`host:port`, several IPs), the 4-digit PIN (`[0-9]{4}`, checked by `parseQr`), hub id and hub name. Phones without the app get it from the hub's small web page (`AppShare`).
 - `"pong"` uses `sendStamped` (`t2` receive time, `t3` send time, device `elapsedRealtimeNanos`) for clock sync (NTP-style with the hub's `ping` times).
 
 ## Control connection (device → hub first)
