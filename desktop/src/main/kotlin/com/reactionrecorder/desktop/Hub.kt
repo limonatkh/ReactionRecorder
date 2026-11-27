@@ -45,6 +45,8 @@ object Hub {
         @Volatile var temp = -1
         @Volatile var rssi = 0
         @Volatile var camOk: Boolean? = null
+        /** شاشة الجوال شغّالة؟ (null = جوال قديم ما بيبعتها) */
+        @Volatile var screenOn: Boolean? = null
         @Volatile var loudAt = System.currentTimeMillis()
         @Volatile var clipAt = 0L
         val pending = ConcurrentHashMap<Int, Long>()
@@ -254,6 +256,7 @@ object Hub {
                 link.temp = m.optInt("temp", -1)
                 link.rssi = if (m.has("rssi")) m.optInt("rssi") else 0
                 link.camOk = if (m.has("camOk")) m.optBoolean("camOk") else null
+                link.screenOn = if (m.has("scr")) m.optBoolean("scr") else null
                 val rec = m.optBoolean("rec")
                 val bat = m.optInt("bat", -1)
                 val free = m.optLong("free", -1L)

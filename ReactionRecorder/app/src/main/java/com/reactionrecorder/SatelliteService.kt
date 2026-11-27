@@ -531,6 +531,7 @@ class SatelliteService : LifecycleService() {
             val m = SatNet.msg("lvl").put("l", lvl).put("rec", SatState.recording).put("bat", bat).put("free", free).put("ll", if (License.isOwner(this)) -2L else License.remaining(this))
             // بروتوكول 2: السخونة (0 عادي … 6 طفي)، قوة الواي فاي (dBm)، وهل الكاميرا لسا عم تصوّر وقت التسجيل
             try { m.put("temp", (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus) } catch (_: Throwable) {}
+            try { m.put("scr", (getSystemService(POWER_SERVICE) as PowerManager).isInteractive) } catch (_: Throwable) {}
             try {
                 @Suppress("DEPRECATION")
                 val r = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).connectionInfo?.rssi
@@ -1208,6 +1209,7 @@ class SatelliteService : LifecycleService() {
             SatCfg.save(this, cfg)
             if (cfg.screenOff != "off" && !ScreenOff.active(this)) ScreenOff.request(this)
         }
+        if (m.optBoolean("wakeNow")) main.post { ScreenOff.wake(this) }
         if (m.optBoolean("lockNow")) main.post {
             if (!ScreenOff.lock(this)) SatState.status = tx("وافق على إذن «مسؤول الجهاز» عشان غرفة التحكم تطفّي الشاشة", "Allow “device admin” so the control room can turn the screen off")
         }
