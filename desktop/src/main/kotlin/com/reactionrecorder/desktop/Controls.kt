@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -74,24 +75,27 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
         if (v2 && (show || afLocked || aeLocked)) {
             val x = tp?.first ?: 0.5f; val y = tp?.second ?: 0.5f
             val cx = ox + dw * x; val cy = oy + dh * y
-            val ring = if (afLocked) Color(0xFFFFC83D) else Color.White
-            Canvas(Modifier.fillMaxSize()) {
-                drawCircle(ring, 26f, Offset(cx, cy), style = Stroke(if (afLocked) 4f else 2.5f))
-            }
             val d = androidx.compose.ui.platform.LocalDensity.current
-            val btn = with(d) { 30.dp.toPx() }
-            val gap = with(d) { 6.dp.toPx() }
-            val top = (cy - 26f - gap - btn).coerceAtLeast(0f)
+            val r = with(d) { 22.dp.toPx() }
+            val btn = with(d) { 36.dp.toPx() }
+            val gap = with(d) { 8.dp.toPx() }
+            Canvas(Modifier.fillMaxSize()) {
+                // ظل غامق تحت الدائرة عشان تبين على أي خلفية (فاتحة أو غامقة)
+                drawCircle(Color(0x99000000), r, Offset(cx, cy), style = Stroke(with(d) { 5.dp.toPx() }))
+                drawCircle(if (afLocked) LockYellow else Color.White, r, Offset(cx, cy), style = Stroke(with(d) { 2.5.dp.toPx() }))
+                drawCircle(if (afLocked) LockYellow else Color.White, with(d) { 2.dp.toPx() }, Offset(cx, cy))
+            }
+            val top = (cy - r - gap - btn).let { if (it < 0f) cy + r + gap else it } // ما في مكان فوق؟ تحتها
             Row(
-                Modifier.offset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RingBtn(if (afLocked) "🔒" else "🔓", afLocked, "قفل الفوكس على هالنقطة") {
+                RingBtn(afLocked, if (afLocked) "الفوكس مقفول هون — اكبس لتفتحه" else "اقفل الفوكس على هالنقطة", { on, col -> drawLock(on, col) }) {
                     val o = JSONObject().put("afLock", !afLocked)
                     if (!afLocked) o.put("focusDist", -1.0).put("afx", x.toDouble()).put("afy", y.toDouble()) // القفل بيرجع للفوكس التلقائي ويثبّته هون
                     Hub.sendCfg(l.id, o); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
                 }
-                RingBtn("☀", aeLocked, "قفل الإضاءة") {
+                RingBtn(aeLocked, if (aeLocked) "الإضاءة مقفولة — اكبس لتفتحها" else "اقفل الإضاءة (السطوع ما يتغيّر)", { on, col -> drawSun(on, col) }) {
                     Hub.sendCfg(l.id, JSONObject().put("aeLock", !aeLocked)); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
                 }
             }
@@ -99,16 +103,44 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
     }
 }
 
+private val LockYellow = Color(0xFFFFC83D)
+
+/** زر دائري فوق دائرة الفوكس: مفتوح = خلفية سودا وأيقونة بيضا؛ مقفول = خلفية سودا بإطار أصفر وأيقونة صفرا */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun RingBtn(icon: String, on: Boolean, tip: String, onClick: () -> Unit) {
+private fun RingBtn(on: Boolean, tip: String, icon: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean, Color) -> Unit, onClick: () -> Unit) {
     TooltipArea(tooltip = { Surface(color = Color(0xEE222222), shape = RoundedCornerShape(6.dp)) { Text(tip, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(6.dp)) } }) {
         Box(
-            Modifier.size(30.dp).clip(RoundedCornerShape(15.dp))
-                .background(if (on) Color(0xFFFFC83D) else Color(0xAA000000))
+            Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
+                .background(Color(0xE6000000))
+                .border(androidx.compose.foundation.BorderStroke(2.dp, if (on) LockYellow else Color(0x66FFFFFF)), RoundedCornerShape(18.dp))
                 .pointerInput(on) { detectTapGestures { onClick() } },
-            contentAlignment = Alignment.Center,
-        ) { Text(icon, fontSize = 15.sp, color = if (on) Color.Black else Color.White) }
+        ) { Canvas(Modifier.fillMaxSize().padding(9.dp)) { icon(on, if (on) LockYellow else Color.White) } }
+    }
+}
+
+/** قفل: جسم مربع + حلقة فوقه (مفتوحة لفوق وعالجنب لما مش مقفول) */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLock(on: Boolean, c: Color) {
+    val w = size.width; val h = size.height
+    val bodyTop = h * 0.45f
+    drawRoundRect(c, Offset(w * 0.12f, bodyTop), androidx.compose.ui.geometry.Size(w * 0.76f, h - bodyTop), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
+    val sw = w * 0.13f
+    val left = w * 0.27f; val right = w * 0.73f
+    val lift = if (on) 0f else h * 0.12f
+    drawArc(c, 180f, 180f, false, Offset(left, h * 0.05f - lift), androidx.compose.ui.geometry.Size(right - left, h * 0.5f), style = Stroke(sw))
+    drawLine(c, Offset(right, h * 0.30f - lift), Offset(right, bodyTop), sw) // الطرف اليمين دايمًا نازل
+    if (on) drawLine(c, Offset(left, h * 0.30f), Offset(left, bodyTop), sw) // الطرف الشمال بس لما مقفول
+}
+
+/** شمس: دائرة + 8 أشعة */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSun(on: Boolean, c: Color) {
+    val cx = size.width / 2; val cy = size.height / 2
+    val r = size.minDimension * 0.22f
+    if (on) drawCircle(c, r, Offset(cx, cy)) else drawCircle(c, r, Offset(cx, cy), style = Stroke(size.minDimension * 0.1f))
+    for (i in 0 until 8) {
+        val a = Math.toRadians(i * 45.0)
+        val r1 = size.minDimension * 0.36f; val r2 = size.minDimension * 0.5f
+        drawLine(c, Offset(cx + (r1 * Math.cos(a)).toFloat(), cy + (r1 * Math.sin(a)).toFloat()), Offset(cx + (r2 * Math.cos(a)).toFloat(), cy + (r2 * Math.sin(a)).toFloat()), size.minDimension * 0.09f)
     }
 }
 
