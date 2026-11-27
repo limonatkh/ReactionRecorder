@@ -2,7 +2,14 @@ package com.reactionrecorder.desktop
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +28,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,6 +42,8 @@ object UiPrefs {
     val open = mutableStateMapOf<String, Boolean>()
     /** آخر لمسة فوكس: (x, y, وقت) */
     val tap = mutableStateMapOf<String, Triple<Float, Float, Long>>()
+    /** مكان أزرار القفل فوق الدائرة: الكبسة عليها ما لازم تنقل الفوكس */
+    val btnRect = mutableMapOf<String, androidx.compose.ui.geometry.Rect>()
 }
 
 /** صورة المعاينة: لمسة = فوكس على هالنقطة، وخطوط مساعدة (أثلاث) إذا مفعّلة */
@@ -45,8 +56,10 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
         val ox = (bw - dw) / 2; val oy = (bh - dh) / 2
         Image(
             f, contentDescription = l.name, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().pointerInput(l.id, f.width, f.height) {
+            // المفاتيح لازم تشمل المقاس: لما المعاينة تكبر/تصغر الحسبة القديمة كانت تحط الدائرة بعيد عن الماوس
+            modifier = Modifier.fillMaxSize().pointerInput(l.id, ox, oy, dw, dh) {
                 detectTapGestures { p ->
+                    if (UiPrefs.btnRect[l.id]?.contains(p) == true) return@detectTapGestures // الكبسة كانت على زر القفل/الشمس
                     val x = ((p.x - ox) / dw).coerceIn(0f, 1f); val y = ((p.y - oy) / dh).coerceIn(0f, 1f)
                     Hub.sendCfg(l.id, JSONObject().put("afx", x.toDouble()).put("afy", y.toDouble()))
                     UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
@@ -61,11 +74,107 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
                     drawLine(c, Offset(ox, oy + dh * i / 3), Offset(ox + dw, oy + dh * i / 3), 1.5f)
                 }
             }
-            UiPrefs.tap[l.id]?.let { (x, y, t) ->
-                if (System.currentTimeMillis() - t < 2500 || l.cfgs?.optBoolean("afLock") == true)
-                    drawCircle(Accent, 18f, Offset(ox + dw * x, oy + dh * y), style = Stroke(2.5f))
-            }
         }
+        // دائرة الفوكس: بتضل ظاهرة 4 ثواني بعد اللمسة، أو طول ما في قفل. فوقها زرين: 🔒 قفل الفوكس، ☀ قفل الإضاءة
+        val c = l.cfgs
+        val afLocked = c?.optBoolean("afLock") == true
+        val aeLocked = c?.optBoolean("aeLock") == true
+        val v2 = c?.optInt("v", 1) == 2
+        val tp = UiPrefs.tap[l.id]
+        val show = tp != null && System.currentTimeMillis() - tp.third < 4000
+        if (!(v2 && (show || afLocked || aeLocked))) UiPrefs.btnRect.remove(l.id)
+        if (v2 && (show || afLocked || aeLocked)) {
+            val x = tp?.first ?: 0.5f; val y = tp?.second ?: 0.5f
+            val cx = ox + dw * x; val cy = oy + dh * y
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            val r = with(d) { 22.dp.toPx() }
+            val btn = with(d) { 36.dp.toPx() }
+            val gap = with(d) { 8.dp.toPx() }
+            // بعد القفل بـ 3 ثواني بدون لمس: الدائرة والأزرار بيصيروا باهتين (أبيض شفاف) عشان ما يغطّوا الصورة.
+            // الماوس فوقهم أو كبسة عليهم بترجّعهم.
+            val rowHover = remember(l.id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val hovering by rowHover.collectIsHoveredAsState()
+            if (hovering && tp != null && System.currentTimeMillis() - tp.third > 1000) UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+            val faded = (afLocked || aeLocked) && !hovering && System.currentTimeMillis() - (tp?.third ?: 0L) > 3000
+            val alpha by androidx.compose.animation.core.animateFloatAsState(if (faded) 0.35f else 1f, androidx.compose.animation.core.tween(400), label = "ringFade")
+            val ringCol = if (afLocked && !faded) LockYellow else Color.White
+            Canvas(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
+                // ظل غامق تحت الدائرة عشان تبين على أي خلفية (فاتحة أو غامقة)
+                if (!faded) drawCircle(Color(0x99000000), r, Offset(cx, cy), style = Stroke(with(d) { 5.dp.toPx() }))
+                drawCircle(ringCol, r, Offset(cx, cy), style = Stroke(with(d) { 2.5.dp.toPx() }))
+                drawCircle(ringCol, with(d) { 2.dp.toPx() }, Offset(cx, cy))
+            }
+            val top = (cy - r - gap - btn).let { if (it < 0f) cy + r + gap else it } // ما في مكان فوق؟ تحتها
+            val wake = { UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis()) }
+            // Box بمحاذاة يسار مطلقة: بالعربي TopStart = يمين، وكان يدفع الأزرار لبرّا الصورة
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) { Row(
+                Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) }
+                    .onGloballyPositioned { UiPrefs.btnRect[l.id] = it.boundsInParent() }
+                    .hoverable(rowHover)
+                    .graphicsLayer { this.alpha = alpha },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RingBtn(afLocked && !faded, if (afLocked) "الفوكس مقفول هون — اكبس لتفتحه" else "اقفل الفوكس على هالنقطة", { on, col -> drawLock(afLocked, col) }) {
+                    if (faded) { wake(); return@RingBtn } // أول كبسة على الباهت بس بترجّعه
+                    val o = JSONObject().put("afLock", !afLocked)
+                    if (!afLocked) o.put("focusDist", -1.0).put("afx", x.toDouble()).put("afy", y.toDouble()) // القفل بيرجع للفوكس التلقائي ويثبّته هون
+                    Hub.sendCfg(l.id, o); wake()
+                }
+                RingBtn(aeLocked && !faded, if (aeLocked) "الإضاءة مقفولة — اكبس لتفتحها" else "اقفل الإضاءة (السطوع ما يتغيّر)", { on, col -> drawSun(aeLocked, col) }) {
+                    if (faded) { wake(); return@RingBtn }
+                    Hub.sendCfg(l.id, JSONObject().put("aeLock", !aeLocked)); wake()
+                }
+            } }
+        }
+    }
+}
+
+private val LockYellow = Color(0xFFFFC83D)
+
+/** زر دائري فوق دائرة الفوكس: مفتوح = خلفية سودا وأيقونة بيضا؛ مقفول = خلفية سودا بإطار أصفر وأيقونة صفرا */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun RingBtn(on: Boolean, tip: String, icon: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean, Color) -> Unit, onClick: () -> Unit) {
+    TooltipArea(tooltip = { Surface(color = Color(0xEE222222), shape = RoundedCornerShape(6.dp)) { Text(tip, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(6.dp)) } }) {
+        // لما الماوس يمرّ: الزر بيكبر شوي، خلفيته بتفتح، إطاره بيضوي، والماوس بيصير إيد
+        val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val hover by src.collectIsHoveredAsState()
+        val scale by androidx.compose.animation.core.animateFloatAsState(if (hover) 1.18f else 1f, label = "ringBtn")
+        Box(
+            Modifier.size(36.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (hover) Color(0xF0303030) else Color(0xE6000000))
+                .border(androidx.compose.foundation.BorderStroke(if (hover) 2.5.dp else 2.dp, if (on) LockYellow else if (hover) Color.White else Color(0x66FFFFFF)), RoundedCornerShape(18.dp))
+                .hoverable(src)
+                .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                .pointerInput(on) { detectTapGestures { onClick() } },
+        ) { Canvas(Modifier.fillMaxSize().padding(9.dp)) { icon(on, if (on) LockYellow else Color.White) } }
+    }
+}
+
+/** قفل: جسم مربع + حلقة فوقه (مفتوحة لفوق وعالجنب لما مش مقفول) */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLock(on: Boolean, c: Color) {
+    val w = size.width; val h = size.height
+    val bodyTop = h * 0.45f
+    drawRoundRect(c, Offset(w * 0.12f, bodyTop), androidx.compose.ui.geometry.Size(w * 0.76f, h - bodyTop), androidx.compose.ui.geometry.CornerRadius(w * 0.12f))
+    val sw = w * 0.13f
+    val left = w * 0.27f; val right = w * 0.73f
+    val lift = if (on) 0f else h * 0.12f
+    drawArc(c, 180f, 180f, false, Offset(left, h * 0.05f - lift), androidx.compose.ui.geometry.Size(right - left, h * 0.5f), style = Stroke(sw))
+    drawLine(c, Offset(right, h * 0.30f - lift), Offset(right, bodyTop), sw) // الطرف اليمين دايمًا نازل
+    if (on) drawLine(c, Offset(left, h * 0.30f), Offset(left, bodyTop), sw) // الطرف الشمال بس لما مقفول
+}
+
+/** شمس: دائرة + 8 أشعة */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSun(on: Boolean, c: Color) {
+    val cx = size.width / 2; val cy = size.height / 2
+    val r = size.minDimension * 0.22f
+    if (on) drawCircle(c, r, Offset(cx, cy)) else drawCircle(c, r, Offset(cx, cy), style = Stroke(size.minDimension * 0.1f))
+    for (i in 0 until 8) {
+        val a = Math.toRadians(i * 45.0)
+        val r1 = size.minDimension * 0.36f; val r2 = size.minDimension * 0.5f
+        drawLine(c, Offset(cx + (r1 * Math.cos(a)).toFloat(), cy + (r1 * Math.sin(a)).toFloat()), Offset(cx + (r2 * Math.cos(a)).toFloat(), cy + (r2 * Math.sin(a)).toFloat()), size.minDimension * 0.09f)
     }
 }
 

@@ -532,6 +532,10 @@ class SatelliteService : LifecycleService() {
             // بروتوكول 2: السخونة (0 عادي … 6 طفي)، قوة الواي فاي (dBm)، وهل الكاميرا لسا عم تصوّر وقت التسجيل
             try { m.put("temp", (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus) } catch (_: Throwable) {}
             try { m.put("scr", (getSystemService(POWER_SERVICE) as PowerManager).isInteractive) } catch (_: Throwable) {}
+            if (camera != null && camAe >= 0) {
+                m.put("cam", JSONObject().put("ae", camAe).put("af", camAf).put("awb", camAwb).put("iso", camIso).put("us", camExpUs))
+                android.util.Log.i("RRcam", "ae=$camAe af=$camAf awb=$camAwb iso=$camIso us=$camExpUs aeLock=${cfg.aeLock} afLock=${cfg.afLock}")
+            }
             try {
                 @Suppress("DEPRECATION")
                 val r = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).connectionInfo?.rssi
@@ -684,11 +688,32 @@ class SatelliteService : LifecycleService() {
      * + تثبيت الصورة الإلكتروني إذا الكاميرا بتدعمه.
      */
     @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    // شو الكاميرا عم تعمل فعليًا (من نتيجة كل لقطة): حالة الإضاءة/الفوكس/الألوان، ISO، والغالق
+    @Volatile private var camAe = -1
+    @Volatile private var camAf = -1
+    @Volatile private var camAwb = -1
+    @Volatile private var camIso = 0
+    @Volatile private var camExpUs = 0L
+
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun <T> watchCam(ext: androidx.camera.camera2.interop.Camera2Interop.Extender<T>) {
+        ext.setSessionCaptureCallback(object : android.hardware.camera2.CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(s: android.hardware.camera2.CameraCaptureSession, r: android.hardware.camera2.CaptureRequest, res: android.hardware.camera2.TotalCaptureResult) {
+                camAe = res.get(android.hardware.camera2.CaptureResult.CONTROL_AE_STATE) ?: -1
+                camAf = res.get(android.hardware.camera2.CaptureResult.CONTROL_AF_STATE) ?: -1
+                camAwb = res.get(android.hardware.camera2.CaptureResult.CONTROL_AWB_STATE) ?: -1
+                camIso = res.get(android.hardware.camera2.CaptureResult.SENSOR_SENSITIVITY) ?: 0
+                camExpUs = (res.get(android.hardware.camera2.CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0L) / 1000L
+            }
+        })
+    }
+
     private fun tuneCamera(p: ProcessCameraProvider, pb: Preview.Builder) {
         try {
             val info = selector().filter(p.availableCameraInfos).firstOrNull() ?: return
             val ch = androidx.camera.camera2.interop.Camera2CameraInfo.from(info)
             val ext = androidx.camera.camera2.interop.Camera2Interop.Extender(pb)
+            watchCam(ext)
             val ranges = ch.getCameraCharacteristic(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
             val want = if (cfg.fps == 24) 24 else 30
             val best = ranges?.filter { it.upper == want && it.lower >= minOf(24, want) }?.maxByOrNull { it.lower }
@@ -974,18 +999,20 @@ class SatelliteService : LifecycleService() {
         }
     }
 
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
     private fun buildAnalysis(rot: Int): ImageAnalysis {
         // 16:9 مثل التسجيل نفسه — المعاينة بتفرجي نفس الإطار اللي بيتسجّل بالزبط
         val rs = ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
             .setResolutionStrategy(ResolutionStrategy(Size(640, 360), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
             .build()
-        val an = ImageAnalysis.Builder()
+        val ab = ImageAnalysis.Builder()
             .setResolutionSelector(rs)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setTargetRotation(rot)
-            .build()
+        watchCam(androidx.camera.camera2.interop.Camera2Interop.Extender(ab))
+        val an = ab.build()
         an.setAnalyzer(anExec) { img -> analyze(img) }
         return an
     }
