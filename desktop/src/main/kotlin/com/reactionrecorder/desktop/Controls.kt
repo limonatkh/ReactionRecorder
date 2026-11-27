@@ -139,7 +139,9 @@ fun Controls(l: DevView, always: Boolean = false) {
         if (!v2) Text("بده نسخة 5.9.0 من تطبيق الجوال.", color = TextDim, fontSize = 12.sp)
         else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SmallBtn("طفّي الشاشة هلأ") { send("lockNow" to true) }
+                if (l.screenOn == false) SmallBtn("صحّي الشاشة") { send("wakeNow" to true) }
+                else SmallBtn("طفّي الشاشة هلأ") { send("lockNow" to true) }
+                l.screenOn?.let { Text(if (it) "  الشاشة شغّالة" else "  الشاشة مطفية", color = TextDim, fontSize = 12.sp) }
             }
             Text("بعد ما يبلّش التسجيل:", color = TextDim, fontSize = 12.sp)
             Chips(listOf("off", "now", "10s"), c.optString("screenOff", "off"), { mapOf("off" to "خليها", "now" to "طفّيها فورًا", "10s" to "بعد 10 ثواني")[it]!! }) { send("screenOff" to it) }

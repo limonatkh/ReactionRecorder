@@ -27,6 +27,15 @@ object ScreenOff {
         return false
     }
 
+    /** يصحّي الشاشة من غرفة التحكم (بتضل على شاشة القفل إذا في رمز، وبعدين بتطفى لحالها حسب إعدادات الجوال) */
+    @Suppress("DEPRECATION")
+    fun wake(ctx: Context) {
+        try {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "rr:wake").acquire(3000)
+        } catch (_: Throwable) {}
+    }
+
     /** الطلب لازم ينفتح من جوّا شاشة: سامسونج بيرفض ADD_DEVICE_ADMIN كمهمة جديدة من الخدمة */
     fun request(ctx: Context) {
         try {

@@ -83,6 +83,7 @@ data class DevView(
     val battery: Int, val freeMb: Long, val quality: Int, val rttMs: Long, val frame: ImageBitmap?, val frameAt: Long,
     val level: Int, val transfer: String, val transferPct: Int,
     val cfgs: org.json.JSONObject?, val caps: org.json.JSONObject?, val muted: Boolean,
+    val screenOn: Boolean? = null,
 )
 
 data class MicView(val key: String, val id: String, val name: String, val on: Boolean, val cam: String, val level: Int, val error: String, val rec: Boolean)
@@ -101,7 +102,7 @@ data class HubView(
 fun hubView(): HubView {
     val ips = SatNet.localIps()
     val devs = Hub.links.values.map {
-        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct, it.cfgs, it.caps, it.muted)
+        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct, it.cfgs, it.caps, it.muted, it.screenOn)
     }.sortedWith(compareBy<DevView>({ !it.connected }, { it.name }))
     val mics = LocalMics.mics.values.map { MicView(it.key, it.id, it.name, it.on, it.cam, it.level, it.error, it.rec != null) }.sortedBy { it.key }
     val last = if (Hub.activeSession == null) Hub.lastSession else null

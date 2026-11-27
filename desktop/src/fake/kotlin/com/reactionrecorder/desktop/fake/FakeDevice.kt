@@ -82,6 +82,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
     private val t0 = System.currentTimeMillis()
     // تسجيل وهمي (زي SatelliteService: بيسجّل عنده، وبيرفع بعد الإيقاف لما المدير يطلب)
     @Volatile var recording = false
+    @Volatile var screenOn = true
     // للتجربة: مشاكل وهمية عشان نشوف التنبيهات
     @Volatile var temp = 0
     @Volatile var camFail = false
@@ -169,7 +170,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
             var bat = batOverride ?: (90 - n)
             while (alive) {
                 val lvl = if (silent) 0 else (Math.random() * 3000).toInt()
-                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L).put("temp", temp).put("rssi", -60).also { if (recording) it.put("camOk", !camFail) })) break
+                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L).put("temp", temp).put("rssi", -60).put("scr", screenOn).also { if (recording) it.put("camOk", !camFail) })) break
                 if (Math.random() < 0.01) bat = (bat - 1).coerceAtLeast(5)
                 try { Thread.sleep(500) } catch (_: Throwable) { break }
             }
@@ -213,6 +214,8 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
                     }
                     // بروتوكول 2: زي الجوال، بنحفظ القيم وبنرجّعها بـ cfgs
                     for (key in m.keys()) if (key !in setOf("t", "role", "afx", "afy", "restartCam")) state.put(key, m.get(key))
+                    if (m.optBoolean("lockNow")) screenOn = false
+                    if (m.optBoolean("wakeNow")) screenOn = true
                     if (m.has("afx")) lastTap = "${m.optDouble("afx")},${m.optDouble("afy")}"
                     if (m.optBoolean("restartCam")) restarts++
                     cfgCount++

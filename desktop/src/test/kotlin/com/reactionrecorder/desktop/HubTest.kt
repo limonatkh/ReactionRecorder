@@ -82,6 +82,12 @@ class HubTest {
         assertEquals(150, dev.pvIv); assertEquals(480, dev.pvPx)
         Hub.setBig(null); Thread.sleep(400)
         assertEquals(Hub.previewIvMs, dev.pvIv); assertEquals(320, dev.pvPx)
+        // إطفاء الشاشة وتصحيتها: المدير بيعرف حالتها من lvl.scr
+        assertEquals(true, l.screenOn)
+        Hub.sendCfg("ctl-dev", org.json.JSONObject().put("lockNow", true)); Thread.sleep(800)
+        assertEquals(false, l.screenOn, "الشاشة ما انطفت")
+        Hub.sendCfg("ctl-dev", org.json.JSONObject().put("wakeNow", true)); Thread.sleep(800)
+        assertEquals(true, l.screenOn, "الشاشة ما صحيت")
         Hub.setMuted("ctl-dev", true)
         val sid = Hub.startSession()!!
         assertEquals(false, SessionStore.load(sid)!!.devices["ctl-dev"]!!.useAudio, "الكتم ما انحفظ بالجلسة")
