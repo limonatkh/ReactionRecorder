@@ -27,16 +27,32 @@ object ScreenOff {
         return false
     }
 
+    /** الطلب لازم ينفتح من جوّا شاشة: سامسونج بيرفض ADD_DEVICE_ADMIN كمهمة جديدة من الخدمة */
     fun request(ctx: Context) {
         try {
-            val i = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp(ctx))
-                .putExtra(
-                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    tx("عشان غرفة التحكم تقدر تطفّي شاشة الجوال وقت التسجيل (توفير بطارية). بس قفل الشاشة، ولا إشي ثاني.", "So the control room can turn this phone's screen off while recording (saves battery). Screen lock only, nothing else."),
-                )
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(i)
+            ctx.startActivity(Intent(ctx, ScreenAdminAsk::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Throwable) {}
+    }
+
+    fun askIntent(ctx: Context): Intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+        .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp(ctx))
+        .putExtra(
+            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+            tx("عشان غرفة التحكم تقدر تطفّي شاشة الجوال وقت التسجيل (توفير بطارية). بس قفل الشاشة، ولا إشي ثاني.", "So the control room can turn this phone's screen off while recording (saves battery). Screen lock only, nothing else."),
+        )
+}
+
+/** شاشة شفافة: بتفتح طلب الإذن من جوّاها (مش مهمة جديدة) وبتسكّر لما يخلص */
+class ScreenAdminAsk : android.app.Activity() {
+    override fun onCreate(b: android.os.Bundle?) {
+        super.onCreate(b)
+        if (b != null) return
+        try { startActivityForResult(ScreenOff.askIntent(this), 1) } catch (_: Throwable) { finish() }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        finish()
     }
 }
