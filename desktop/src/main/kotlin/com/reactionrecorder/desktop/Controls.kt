@@ -48,7 +48,8 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
         val ox = (bw - dw) / 2; val oy = (bh - dh) / 2
         Image(
             f, contentDescription = l.name, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().pointerInput(l.id, f.width, f.height) {
+            // المفاتيح لازم تشمل المقاس: لما المعاينة تكبر/تصغر الحسبة القديمة كانت تحط الدائرة بعيد عن الماوس
+            modifier = Modifier.fillMaxSize().pointerInput(l.id, ox, oy, dw, dh) {
                 detectTapGestures { p ->
                     val x = ((p.x - ox) / dw).coerceIn(0f, 1f); val y = ((p.y - oy) / dh).coerceIn(0f, 1f)
                     Hub.sendCfg(l.id, JSONObject().put("afx", x.toDouble()).put("afy", y.toDouble()))
@@ -86,7 +87,8 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
                 drawCircle(if (afLocked) LockYellow else Color.White, with(d) { 2.dp.toPx() }, Offset(cx, cy))
             }
             val top = (cy - r - gap - btn).let { if (it < 0f) cy + r + gap else it } // ما في مكان فوق؟ تحتها
-            Row(
+            // Box بمحاذاة يسار مطلقة: بالعربي TopStart = يمين، وكان يدفع الأزرار لبرّا الصورة
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) { Row(
                 Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -98,7 +100,7 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
                 RingBtn(aeLocked, if (aeLocked) "الإضاءة مقفولة — اكبس لتفتحها" else "اقفل الإضاءة (السطوع ما يتغيّر)", { on, col -> drawSun(on, col) }) {
                     Hub.sendCfg(l.id, JSONObject().put("aeLock", !aeLocked)); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
                 }
-            }
+            } }
         }
     }
 }
