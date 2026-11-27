@@ -6,6 +6,10 @@ import androidx.compose.foundation.TooltipArea
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +28,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +42,8 @@ object UiPrefs {
     val open = mutableStateMapOf<String, Boolean>()
     /** آخر لمسة فوكس: (x, y, وقت) */
     val tap = mutableStateMapOf<String, Triple<Float, Float, Long>>()
+    /** مكان أزرار القفل فوق الدائرة: الكبسة عليها ما لازم تنقل الفوكس */
+    val btnRect = mutableMapOf<String, androidx.compose.ui.geometry.Rect>()
 }
 
 /** صورة المعاينة: لمسة = فوكس على هالنقطة، وخطوط مساعدة (أثلاث) إذا مفعّلة */
@@ -51,6 +59,7 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
             // المفاتيح لازم تشمل المقاس: لما المعاينة تكبر/تصغر الحسبة القديمة كانت تحط الدائرة بعيد عن الماوس
             modifier = Modifier.fillMaxSize().pointerInput(l.id, ox, oy, dw, dh) {
                 detectTapGestures { p ->
+                    if (UiPrefs.btnRect[l.id]?.contains(p) == true) return@detectTapGestures // الكبسة كانت على زر القفل/الشمس
                     val x = ((p.x - ox) / dw).coerceIn(0f, 1f); val y = ((p.y - oy) / dh).coerceIn(0f, 1f)
                     Hub.sendCfg(l.id, JSONObject().put("afx", x.toDouble()).put("afy", y.toDouble()))
                     UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
@@ -73,6 +82,7 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
         val v2 = c?.optInt("v", 1) == 2
         val tp = UiPrefs.tap[l.id]
         val show = tp != null && System.currentTimeMillis() - tp.third < 4000
+        if (!(v2 && (show || afLocked || aeLocked))) UiPrefs.btnRect.remove(l.id)
         if (v2 && (show || afLocked || aeLocked)) {
             val x = tp?.first ?: 0.5f; val y = tp?.second ?: 0.5f
             val cx = ox + dw * x; val cy = oy + dh * y
@@ -89,7 +99,8 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
             val top = (cy - r - gap - btn).let { if (it < 0f) cy + r + gap else it } // ما في مكان فوق؟ تحتها
             // Box بمحاذاة يسار مطلقة: بالعربي TopStart = يمين، وكان يدفع الأزرار لبرّا الصورة
             Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) { Row(
-                Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) },
+                Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) }
+                    .onGloballyPositioned { UiPrefs.btnRect[l.id] = it.boundsInParent() },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RingBtn(afLocked, if (afLocked) "الفوكس مقفول هون — اكبس لتفتحه" else "اقفل الفوكس على هالنقطة", { on, col -> drawLock(on, col) }) {
@@ -112,10 +123,18 @@ private val LockYellow = Color(0xFFFFC83D)
 @OptIn(ExperimentalFoundationApi::class)
 private fun RingBtn(on: Boolean, tip: String, icon: androidx.compose.ui.graphics.drawscope.DrawScope.(Boolean, Color) -> Unit, onClick: () -> Unit) {
     TooltipArea(tooltip = { Surface(color = Color(0xEE222222), shape = RoundedCornerShape(6.dp)) { Text(tip, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(6.dp)) } }) {
+        // لما الماوس يمرّ: الزر بيكبر شوي، خلفيته بتفتح، إطاره بيضوي، والماوس بيصير إيد
+        val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val hover by src.collectIsHoveredAsState()
+        val scale by androidx.compose.animation.core.animateFloatAsState(if (hover) 1.18f else 1f, label = "ringBtn")
         Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
-                .background(Color(0xE6000000))
-                .border(androidx.compose.foundation.BorderStroke(2.dp, if (on) LockYellow else Color(0x66FFFFFF)), RoundedCornerShape(18.dp))
+            Modifier.size(36.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (hover) Color(0xF0303030) else Color(0xE6000000))
+                .border(androidx.compose.foundation.BorderStroke(if (hover) 2.5.dp else 2.dp, if (on) LockYellow else if (hover) Color.White else Color(0x66FFFFFF)), RoundedCornerShape(18.dp))
+                .hoverable(src)
+                .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
                 .pointerInput(on) { detectTapGestures { onClick() } },
         ) { Canvas(Modifier.fillMaxSize().padding(9.dp)) { icon(on, if (on) LockYellow else Color.White) } }
     }
