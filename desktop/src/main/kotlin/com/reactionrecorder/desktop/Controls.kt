@@ -90,26 +90,39 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
             val r = with(d) { 22.dp.toPx() }
             val btn = with(d) { 36.dp.toPx() }
             val gap = with(d) { 8.dp.toPx() }
-            Canvas(Modifier.fillMaxSize()) {
+            // بعد القفل بـ 3 ثواني بدون لمس: الدائرة والأزرار بيصيروا باهتين (أبيض شفاف) عشان ما يغطّوا الصورة.
+            // الماوس فوقهم أو كبسة عليهم بترجّعهم.
+            val rowHover = remember(l.id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val hovering by rowHover.collectIsHoveredAsState()
+            if (hovering && tp != null && System.currentTimeMillis() - tp.third > 1000) UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+            val faded = (afLocked || aeLocked) && !hovering && System.currentTimeMillis() - (tp?.third ?: 0L) > 3000
+            val alpha by androidx.compose.animation.core.animateFloatAsState(if (faded) 0.35f else 1f, androidx.compose.animation.core.tween(400), label = "ringFade")
+            val ringCol = if (afLocked && !faded) LockYellow else Color.White
+            Canvas(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
                 // ظل غامق تحت الدائرة عشان تبين على أي خلفية (فاتحة أو غامقة)
-                drawCircle(Color(0x99000000), r, Offset(cx, cy), style = Stroke(with(d) { 5.dp.toPx() }))
-                drawCircle(if (afLocked) LockYellow else Color.White, r, Offset(cx, cy), style = Stroke(with(d) { 2.5.dp.toPx() }))
-                drawCircle(if (afLocked) LockYellow else Color.White, with(d) { 2.dp.toPx() }, Offset(cx, cy))
+                if (!faded) drawCircle(Color(0x99000000), r, Offset(cx, cy), style = Stroke(with(d) { 5.dp.toPx() }))
+                drawCircle(ringCol, r, Offset(cx, cy), style = Stroke(with(d) { 2.5.dp.toPx() }))
+                drawCircle(ringCol, with(d) { 2.dp.toPx() }, Offset(cx, cy))
             }
             val top = (cy - r - gap - btn).let { if (it < 0f) cy + r + gap else it } // ما في مكان فوق؟ تحتها
+            val wake = { UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis()) }
             // Box بمحاذاة يسار مطلقة: بالعربي TopStart = يمين، وكان يدفع الأزرار لبرّا الصورة
             Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) { Row(
                 Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) }
-                    .onGloballyPositioned { UiPrefs.btnRect[l.id] = it.boundsInParent() },
+                    .onGloballyPositioned { UiPrefs.btnRect[l.id] = it.boundsInParent() }
+                    .hoverable(rowHover)
+                    .graphicsLayer { this.alpha = alpha },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RingBtn(afLocked, if (afLocked) "الفوكس مقفول هون — اكبس لتفتحه" else "اقفل الفوكس على هالنقطة", { on, col -> drawLock(on, col) }) {
+                RingBtn(afLocked && !faded, if (afLocked) "الفوكس مقفول هون — اكبس لتفتحه" else "اقفل الفوكس على هالنقطة", { on, col -> drawLock(afLocked, col) }) {
+                    if (faded) { wake(); return@RingBtn } // أول كبسة على الباهت بس بترجّعه
                     val o = JSONObject().put("afLock", !afLocked)
                     if (!afLocked) o.put("focusDist", -1.0).put("afx", x.toDouble()).put("afy", y.toDouble()) // القفل بيرجع للفوكس التلقائي ويثبّته هون
-                    Hub.sendCfg(l.id, o); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+                    Hub.sendCfg(l.id, o); wake()
                 }
-                RingBtn(aeLocked, if (aeLocked) "الإضاءة مقفولة — اكبس لتفتحها" else "اقفل الإضاءة (السطوع ما يتغيّر)", { on, col -> drawSun(on, col) }) {
-                    Hub.sendCfg(l.id, JSONObject().put("aeLock", !aeLocked)); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+                RingBtn(aeLocked && !faded, if (aeLocked) "الإضاءة مقفولة — اكبس لتفتحها" else "اقفل الإضاءة (السطوع ما يتغيّر)", { on, col -> drawSun(aeLocked, col) }) {
+                    if (faded) { wake(); return@RingBtn }
+                    Hub.sendCfg(l.id, JSONObject().put("aeLock", !aeLocked)); wake()
                 }
             } }
         }
