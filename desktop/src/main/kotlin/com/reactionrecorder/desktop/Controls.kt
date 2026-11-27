@@ -2,6 +2,8 @@ package com.reactionrecorder.desktop
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -61,11 +63,52 @@ fun PreviewImage(l: DevView, f: ImageBitmap) {
                     drawLine(c, Offset(ox, oy + dh * i / 3), Offset(ox + dw, oy + dh * i / 3), 1.5f)
                 }
             }
-            UiPrefs.tap[l.id]?.let { (x, y, t) ->
-                if (System.currentTimeMillis() - t < 2500 || l.cfgs?.optBoolean("afLock") == true)
-                    drawCircle(Accent, 18f, Offset(ox + dw * x, oy + dh * y), style = Stroke(2.5f))
+        }
+        // دائرة الفوكس: بتضل ظاهرة 4 ثواني بعد اللمسة، أو طول ما في قفل. فوقها زرين: 🔒 قفل الفوكس، ☀ قفل الإضاءة
+        val c = l.cfgs
+        val afLocked = c?.optBoolean("afLock") == true
+        val aeLocked = c?.optBoolean("aeLock") == true
+        val v2 = c?.optInt("v", 1) == 2
+        val tp = UiPrefs.tap[l.id]
+        val show = tp != null && System.currentTimeMillis() - tp.third < 4000
+        if (v2 && (show || afLocked || aeLocked)) {
+            val x = tp?.first ?: 0.5f; val y = tp?.second ?: 0.5f
+            val cx = ox + dw * x; val cy = oy + dh * y
+            val ring = if (afLocked) Color(0xFFFFC83D) else Color.White
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(ring, 26f, Offset(cx, cy), style = Stroke(if (afLocked) 4f else 2.5f))
+            }
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            val btn = with(d) { 30.dp.toPx() }
+            val gap = with(d) { 6.dp.toPx() }
+            val top = (cy - 26f - gap - btn).coerceAtLeast(0f)
+            Row(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset((cx - btn - gap / 2).toInt(), top.toInt()) },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                RingBtn(if (afLocked) "🔒" else "🔓", afLocked, "قفل الفوكس على هالنقطة") {
+                    val o = JSONObject().put("afLock", !afLocked)
+                    if (!afLocked) o.put("focusDist", -1.0).put("afx", x.toDouble()).put("afy", y.toDouble()) // القفل بيرجع للفوكس التلقائي ويثبّته هون
+                    Hub.sendCfg(l.id, o); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+                }
+                RingBtn("☀", aeLocked, "قفل الإضاءة") {
+                    Hub.sendCfg(l.id, JSONObject().put("aeLock", !aeLocked)); UiPrefs.tap[l.id] = Triple(x, y, System.currentTimeMillis())
+                }
             }
         }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun RingBtn(icon: String, on: Boolean, tip: String, onClick: () -> Unit) {
+    TooltipArea(tooltip = { Surface(color = Color(0xEE222222), shape = RoundedCornerShape(6.dp)) { Text(tip, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(6.dp)) } }) {
+        Box(
+            Modifier.size(30.dp).clip(RoundedCornerShape(15.dp))
+                .background(if (on) Color(0xFFFFC83D) else Color(0xAA000000))
+                .pointerInput(on) { detectTapGestures { onClick() } },
+            contentAlignment = Alignment.Center,
+        ) { Text(icon, fontSize = 15.sp, color = if (on) Color.Black else Color.White) }
     }
 }
 
