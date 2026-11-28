@@ -101,7 +101,16 @@ object Hub {
     private val seq = AtomicInteger(1)
     private var beaconSock: DatagramSocket? = null
 
-    fun log(s: String) { println("[hub] $s") }
+    /** السجل: على الشاشة + ملف hub.log بمجلد الإعدادات (بيتصفّر لما يكبر عن 2 ميغا) */
+    fun log(s: String) {
+        val line = "${java.time.LocalTime.now().withNano(0)} $s"
+        println("[hub] $line")
+        try {
+            val f = java.io.File(Settings.dir, "hub.log")
+            if (f.length() > 2_000_000) f.delete()
+            f.appendText(line + "\n", Charsets.UTF_8)
+        } catch (_: Throwable) {}
+    }
 
     @Synchronized
     fun start() {
@@ -618,10 +627,14 @@ object Hub {
 
     /** يعرض الجلسة على جوال (لازم تطبيقه نسخة 3 أو أحدث). false إذا مش موصول أو قديم أو بيسجّل */
     fun offerTo(devId: String, sid: String): Boolean {
-        val l = links[devId] ?: return false
-        if (!l.connected || l.ver < 3 || l.recording) return false
-        val s = SessionStore.load(sid) ?: return false
-        val files = sessionFiles(sid).filter { it.second.exists() }
+        val l = links[devId] ?: run { log("offer $sid: no link $devId"); return false }
+        if (!l.connected || l.ver < 3 || l.recording) {
+            log("offer $sid to ${l.name}: connected=${l.connected} ver=${l.ver} rec=${l.recording}")
+            l.takeSid = sid; l.takeMsg = if (l.recording) "الجوال بيسجّل" else "الجوال مش جاهز"; changed()
+            return false
+        }
+        val s = SessionStore.load(sid) ?: run { log("offer $sid: session not found"); return false }
+        val files = try { sessionFiles(sid).filter { it.second.exists() } } catch (t: Throwable) { log("offer $sid: files: $t"); return false }
         offered[sid] = files.toMap()
         val arr = org.json.JSONArray()
         for ((p, f) in files) arr.put(JSONObject().put("p", p).put("n", f.length()))

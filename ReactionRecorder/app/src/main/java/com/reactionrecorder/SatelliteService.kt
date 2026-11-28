@@ -1345,7 +1345,8 @@ class SatelliteService : LifecycleService() {
 
     private fun receiveSession(ctl: SatSocket, m: JSONObject) {
         val sid = m.optString("session")
-        fun reply(ok: Boolean, why: String = "") { ctl.send(SatNet.msg("took").put("session", sid).put("ok", ok).put("why", why)) }
+        fun reply(ok: Boolean, why: String = "") { android.util.Log.i("RRtake", "$sid ok=$ok $why"); ctl.send(SatNet.msg("took").put("session", sid).put("ok", ok).put("why", why)) }
+        android.util.Log.i("RRtake", "take $sid files=${m.optJSONArray("files")?.length()}")
         if (!sid.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { reply(false, "bad id"); return }
         if (SatState.recording) { reply(false, tx("الجوال بيسجّل", "phone is recording")); return }
         if (receiving == sid) return

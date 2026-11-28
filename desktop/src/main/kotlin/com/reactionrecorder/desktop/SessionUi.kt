@@ -119,7 +119,7 @@ private fun HandOff(sid: String, devices: List<DevView>) {
                 d.ver < 3 -> Text("${d.name} (بده تحديث التطبيق)", color = TextDim, fontSize = 13.sp)
                 mine && d.takePct in 0..99 -> Text("${d.name}: عم يستلم ${d.takePct}%", color = Accent, fontSize = 13.sp)
                 mine && d.takePct == 100 -> Text("✓ ${d.name}: وصلت — افتحها من «مشاريعي» على الجوال", color = Green, fontSize = 13.sp)
-                else -> OutlinedButton(onClick = { Thread { Hub.offerTo(d.id, sid) }.start() }, enabled = !d.recording) { Text(d.name) }
+                else -> OutlinedButton(onClick = { Hub.log("send pressed: ${d.name} $sid"); Thread { try { Hub.offerTo(d.id, sid) } catch (t: Throwable) { Hub.log("offer crashed: $t") } }.start() }, enabled = !d.recording) { Text(d.name) }
             }
             if (mine && d.takeMsg.isNotEmpty()) Text("(${d.takeMsg})", color = Red, fontSize = 12.sp)
         }
