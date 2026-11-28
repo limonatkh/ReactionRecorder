@@ -238,7 +238,7 @@ object Hub {
     private fun handleMsg(link: Link, m: JSONObject) {
         val t = m.optString("t")
         link.counts.merge(t, 1, Int::plus)
-        if (t != "lvl" && t != "pong" && t != "pvf") log("${link.name} -> $t ${m.toString().take(200)}")
+        if (t != "lvl" && t != "pong" && t != "pvf") log("${link.name} -> $t ${m.toString().take(if (t == "cfgs") 900 else 200)}")
         when (t) {
             "pong" -> {
                 val t1 = link.pending.remove(m.optInt("id")) ?: return

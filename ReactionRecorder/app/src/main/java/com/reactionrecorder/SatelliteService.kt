@@ -327,6 +327,7 @@ class SatelliteService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        setAltTorch(false)
         super.onDestroy()
         enabled = false
         stopOrientation()
@@ -912,14 +913,20 @@ class SatelliteService : LifecycleService() {
             }
             androidx.camera.camera2.interop.Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(b.build())
         } catch (_: Throwable) {}
-        // قفل الفوكس التلقائي: نثبّته على آخر نقطة (أو النص) بدون إلغاء تلقائي
-        if (cfg.focusDist < 0f) {
+        // قفل الفوكس التلقائي: نثبّته على آخر نقطة (أو النص) بدون إلغاء تلقائي.
+        // بس لما القفل يتغيّر أو الكاميرا تنفتح من جديد — قبل كان أي إعداد ثاني (زوم، فلاش…) يرجّع الكاميرا تدوّر على فوكس وهي مقفولة
+        val key = "${cfg.afLock}|${cfg.focusDist >= 0f}|${System.identityHashCode(cam)}"
+        if (cfg.focusDist < 0f && key != afApplied) {
             try {
                 if (cfg.afLock) focusAt(lastAfx, lastAfy)
                 else cam.cameraControl.cancelFocusAndMetering()
             } catch (_: Throwable) {}
         }
+        afApplied = key
     }
+
+    /** آخر حالة قفل فوكس طبّقناها (قفل | يدوي | أي كاميرا) */
+    private var afApplied = ""
 
     /** أقرب مسافة فوكس (ديوبتر)؛ 0 = الكاميرا ما بتدعم فوكس يدوي */
     @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
@@ -1125,10 +1132,43 @@ class SatelliteService : LifecycleService() {
             if (zs != null) cam.cameraControl.setZoomRatio(cfg.zoom.coerceIn(zs.minZoomRatio, zs.maxZoomRatio))
             val er = cam.cameraInfo.exposureState.exposureCompensationRange
             cam.cameraControl.setExposureCompensationIndex(cfg.exp.coerceIn(er.lower, er.upper))
-            cam.cameraControl.enableTorch(cfg.torch && cam.cameraInfo.hasFlashUnit())
+            if (cam.cameraInfo.hasFlashUnit()) { setAltTorch(false); cam.cameraControl.enableTorch(cfg.torch) }
+            else setAltTorch(cfg.torch) // العدسة الواسعة ما إلها فلاش بأندرويد: بنشغّل فلاش العدسة الرئيسية مباشرة
         } catch (_: Throwable) {
         }
         applyCam2(cam)
+    }
+
+    /** كاميرا عندها فلاش بنفس الجهة (للعدسات اللي ما إلها فلاش، زي الواسعة بسامسونج) */
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.camera2.interop.ExperimentalCamera2Interop::class])
+    private fun altFlashId(): String? = try {
+        val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+        val want = if (cfg.front) android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT else android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        cm.cameraIdList.firstOrNull {
+            val ch = cm.getCameraCharacteristics(it)
+            ch.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true && ch.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == want
+        }
+    } catch (_: Throwable) { null }
+
+    @Volatile private var altTorchOn: String? = null
+    /** null = ما في مشكلة؛ نص = ليش الفلاش ما اشتغل (بينبعت بـ cfgs) */
+    @Volatile private var torchErr: String? = null
+
+    private fun setAltTorch(on: Boolean) {
+        val cm = try { getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager } catch (_: Throwable) { return }
+        if (!on) {
+            altTorchOn?.let { id -> try { cm.setTorchMode(id, false) } catch (_: Throwable) {} }
+            altTorchOn = null; torchErr = null
+            return
+        }
+        val id = altFlashId() ?: run { torchErr = tx("هالعدسة ما إلها فلاش", "no flash for this lens"); return }
+        try {
+            cm.setTorchMode(id, true); altTorchOn = id; torchErr = null
+            android.util.Log.i("RRcam", "alt torch on via camera $id")
+        } catch (t: Throwable) {
+            torchErr = tx("الجوال ما بيسمح بالفلاش مع العدسة الواسعة", "phone doesn't allow flash with this lens")
+            android.util.Log.i("RRcam", "alt torch failed: $t")
+        }
     }
 
     /** تركيز بلمسة: (x,y) من 0 لـ 1 على الصورة المسجّلة — بنحوّلها لاتجاه حسّاس الكاميرا */
@@ -1189,7 +1229,7 @@ class SatelliteService : LifecycleService() {
                             if (r == "both") types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
                             startForeground(NOTIF_ID, notif(SatState.status), types)
                         } catch (_: Throwable) {}
-                        if (r == "mic") { try { camProvider?.unbindAll() } catch (_: Throwable) {}; analysis = null; camera = null; preview = null }
+                        if (r == "mic") { try { camProvider?.unbindAll() } catch (_: Throwable) {}; setAltTorch(false); analysis = null; camera = null; preview = null }
                         rebind = r == "both"
                         SatState.status = if (r == "both") tx("الجوال الرئيسي خلّى هالجوال: كاميرا ومايك", "The main phone set this phone to: camera and mic") else tx("الجوال الرئيسي خلّى هالجوال: مايك لاسلكي", "The main phone set this phone to: wireless mic")
                     }
@@ -1254,7 +1294,7 @@ class SatelliteService : LifecycleService() {
                 // بروتوكول 2
                 .put("v", 2).put("name", cfg.name).put("stab", cfg.stab).put("afLock", cfg.afLock).put("aeLock", cfg.aeLock)
                 .put("awbLock", cfg.awbLock).put("awb", cfg.awb).put("focusDist", cfg.focusDist.toDouble()).put("fps", cfg.fps).put("lens", cfg.lens)
-                .put("screenOff", cfg.screenOff).put("adminOk", ScreenOff.active(this)),
+                .put("screenOff", cfg.screenOff).put("adminOk", ScreenOff.active(this)).put("torchErr", torchErr ?: ""),
         )
     }
 
@@ -1264,7 +1304,7 @@ class SatelliteService : LifecycleService() {
         val zs = ci?.zoomState?.value
         val er = ci?.exposureState?.exposureCompensationRange
         val o = SatNet.msg("caps").put("zmin", (zs?.minZoomRatio ?: 1f).toDouble()).put("zmax", (zs?.maxZoomRatio ?: 1f).toDouble())
-            .put("emin", er?.lower ?: 0).put("emax", er?.upper ?: 0).put("flash", ci?.hasFlashUnit() ?: false)
+            .put("emin", er?.lower ?: 0).put("emax", er?.upper ?: 0).put("flash", (ci?.hasFlashUnit() ?: false) || altFlashId() != null)
         capsV2(o)
         c.send(o)
     }

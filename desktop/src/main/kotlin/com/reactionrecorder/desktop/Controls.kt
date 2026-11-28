@@ -205,6 +205,7 @@ fun Controls(l: DevView, always: Boolean = false) {
                 Toggle("خطوط", UiPrefs.guides[l.id] == true) { UiPrefs.guides[l.id] = it }
             }
             if (k.optBoolean("flash")) Toggle("الفلاش", c.optBoolean("torch")) { send("torch" to it) }
+            c.optString("torchErr").takeIf { it.isNotEmpty() && c.optBoolean("torch") }?.let { Text("⚠ $it", color = Accent, fontSize = 12.sp) }
             val zmin = k.optDouble("zmin", 1.0).toFloat(); val zmax = k.optDouble("zmax", 1.0).toFloat()
             if (zmax > zmin) SliderRow("الزوم", c.optDouble("zoom", 1.0).toFloat(), zmin..zmax, { String.format(java.util.Locale.US, "×%.1f", it) }) { send("zoom" to it.toDouble()) }
 
