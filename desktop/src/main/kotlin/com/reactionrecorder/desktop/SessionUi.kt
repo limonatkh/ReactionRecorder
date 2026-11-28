@@ -90,6 +90,8 @@ private fun Collected(v: HubView) {
         Spacer(Modifier.width(12.dp))
         TextButton(onClick = { openFolder(v.lastSession!!) }) { Text("افتح المجلد") }
     }
+    // المرحلة 5: ابعت الجلسة لجوال يعمل المونتاج (بعد ما توصل كل الملفات، ومش للفحص السريع)
+    if (!v.isCheck && need.isNotEmpty() && done == need.size) HandOff(v.lastSession!!, v.devices)
     for (g in need) {
         val t = when {
             g.uploaded -> "✓ وصل"
@@ -101,6 +103,25 @@ private fun Collected(v: HubView) {
             Text("${g.name}: $t", color = if (g.uploaded) TextDim else TextMain, fontSize = 13.sp)
             // الفحص السريع: اسمع صوت كل مايك
             if (v.isCheck && g.uploaded) TextButton(onClick = { listen(v.lastSession!!, g.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("▶ اسمع", fontSize = 13.sp) }
+        }
+    }
+}
+
+@Composable
+private fun HandOff(sid: String, devices: List<DevView>) {
+    val phones = devices.filter { it.connected }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("📲 ابعت للجوال للمونتاج:", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        if (phones.isEmpty()) Text("ما في جوال موصول", color = TextDim, fontSize = 13.sp)
+        for (d in phones) {
+            val mine = d.takeSid == sid
+            when {
+                d.ver < 3 -> Text("${d.name} (بده تحديث التطبيق)", color = TextDim, fontSize = 13.sp)
+                mine && d.takePct in 0..99 -> Text("${d.name}: عم يستلم ${d.takePct}%", color = Accent, fontSize = 13.sp)
+                mine && d.takePct == 100 -> Text("✓ ${d.name}: وصلت — افتحها من «مشاريعي» على الجوال", color = Green, fontSize = 13.sp)
+                else -> OutlinedButton(onClick = { Thread { Hub.offerTo(d.id, sid) }.start() }, enabled = !d.recording) { Text(d.name) }
+            }
+            if (mine && d.takeMsg.isNotEmpty()) Text("(${d.takeMsg})", color = Red, fontSize = 12.sp)
         }
     }
 }

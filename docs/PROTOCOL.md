@@ -57,3 +57,17 @@ All optional and backward compatible: an old device ignores unknown `cfg` fields
 
 Desktop-only (no protocol change): marks ⭐✖ go to `marks.json` in the session (`[{e: hub ns, k: "star"|"x"}]`); "quick check" is a 5 s session with `kind: "check"` and id `c…`.
 Not yet: `saver`, `lvl.drops`.
+
+## Version 3 additions (app 5.9.3, desktop stage 5): hand a session to a phone for editing
+The laptop hub records the session in exactly the phone's `SessionStore` layout (`session.json`, `pauses.json`, `marks.json`, `<dev>/audio.wav|video.mp4|meta.json`; laptop mics are devices `pc-…` with one sample `[start, 0, 0]`). All times are on the hub clock (`extra.hubClock = "pc"`, `System.nanoTime`), and the phone's edit pipeline only uses times relative to `start` and the samples, so no clock conversion is needed. `hello.ver` = 3.
+
+| dir | t | fields | meaning |
+|---|---|---|---|
+| hub→dev | `take` | `session, kind, wall, files: [{p, n}]` | offer this session; `p` is `name` or `dev/name`, `n` the size. `session.json` is last |
+| dev→hub | `takep` | `session, pct` | receive progress (0–99) |
+| dev→hub | `took` | `session, ok, why` | finished (ok) or failed (why); pressing send again resumes |
+
+Fetch connection (separate socket per file, mirror of upload):
+1. dev→hub `fetch {pin, dev, session, path, offset}` (`offset` = bytes already in `path.part`)
+2. hub→dev one JSON line `file {size}` (or `nofile`), then raw bytes from `offset` to the end; the device closes when it has them all.
+The hub only serves files it listed in the last `take` for that session. The phone writes into its own `SessionStore.dir(session)` and renames `.part` files when complete; `session.json` arrives last, so the session shows in "My projects" only when complete.

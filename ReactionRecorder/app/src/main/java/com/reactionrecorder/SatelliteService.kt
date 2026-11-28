@@ -579,6 +579,7 @@ class SatelliteService : LifecycleService() {
                 val id = m.optString("session")
                 io.execute { uploadSession(id) }
             }
+            "take" -> io.execute { receiveSession(ss, m) }
             "lic" -> {
                 val err = License.apply(this, m.optString("l"))
                 if (err == null) {
@@ -1333,6 +1334,111 @@ class SatelliteService : LifecycleService() {
             }
         } finally {
             uploading.remove(id)
+        }
+    }
+
+    // ───────── استلام جلسة من الكمبيوتر للمونتاج (بروتوكول 3) ─────────
+    // الكمبيوتر بيبعت take {session, files:[{p, n}]}؛ بنسحب كل ملف على اتصال لحاله مع استئناف،
+    // وsession.json آخر واحد، فالجلسة ما بتطلع بـ«مشاريعي» إلا لما توصل كاملة.
+
+    @Volatile private var receiving = ""
+
+    private fun receiveSession(ctl: SatSocket, m: JSONObject) {
+        val sid = m.optString("session")
+        fun reply(ok: Boolean, why: String = "") { ctl.send(SatNet.msg("took").put("session", sid).put("ok", ok).put("why", why)) }
+        if (!sid.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { reply(false, "bad id"); return }
+        if (SatState.recording) { reply(false, tx("الجوال بيسجّل", "phone is recording")); return }
+        if (receiving == sid) return
+        receiving = sid
+        try {
+            val arr = m.optJSONArray("files") ?: run { reply(false, "no files"); return }
+            val files = ArrayList<Pair<String, Long>>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val p = o.optString("p")
+                // مسار آمن بس: ملف أو جهاز/ملف، حروف وأرقام
+                val segs = p.split('/')
+                if (segs.isEmpty() || segs.size > 2 || segs.any { !it.matches(Regex("[A-Za-z0-9_.-]{1,80}")) || it == "." || it == ".." }) { reply(false, "bad path"); return }
+                files += p to o.optLong("n")
+            }
+            val total = files.sumOf { it.second }.coerceAtLeast(1L)
+            val dir = SessionStore.dir(this, sid)
+            val free = try { android.os.StatFs(dir.path).availableBytes } catch (_: Throwable) { Long.MAX_VALUE }
+            val already = files.sumOf { (p, n) -> File(dir, p).let { f -> if (f.exists() && f.length() == n) n else 0L } }
+            if (free < (total - already) + 200L * 1048576) { reply(false, tx("المساحة على الجوال ما بتكفي", "not enough space on the phone")); return }
+            var done = 0L
+            var lastSent = 0L
+            for ((p, n) in files.sortedBy { if (it.first == "session.json") 1 else 0 }) {
+                val ok = fetchFile(sid, p, n, File(dir, p)) { got ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastSent > 500) {
+                        lastSent = now
+                        val pct = ((done + got) * 100 / total).toInt().coerceIn(0, 99)
+                        ctl.send(SatNet.msg("takep").put("session", sid).put("pct", pct))
+                        SatState.transfer = tx("استلام الجلسة من الكمبيوتر ", "Receiving session from PC ") + "$pct%"
+                    }
+                }
+                if (!ok) { reply(false, tx("انقطع النقل — اكبس مرة ثانية بيكمل من وين وقف", "transfer interrupted — press again to resume")); SatState.transfer = ""; return }
+                done += n
+            }
+            SatState.transfer = ""
+            if (SessionStore.load(this, sid) == null) { reply(false, "session.json"); return }
+            SatState.status = tx("✓ وصلت جلسة من الكمبيوتر — افتحها من «مشاريعي» للمونتاج", "✓ Session received from PC — open it in My projects to edit")
+            reply(true)
+        } catch (t: Throwable) {
+            reply(false, t.message ?: t.javaClass.simpleName)
+        } finally {
+            receiving = ""
+        }
+    }
+
+    /** يسحب ملف من الكمبيوتر: fetch → سطر {"t":"file","size"} → بايتات خام. بيكمل من .part إذا موجود */
+    private fun fetchFile(sid: String, path: String, size: Long, dest: File, progress: (Long) -> Unit): Boolean {
+        if (dest.exists() && dest.length() == size) { progress(size); return true }
+        dest.parentFile?.mkdirs()
+        val part = File(dest.path + ".part")
+        var have = if (part.exists()) part.length() else 0L
+        if (have > size) { part.delete(); have = 0L }
+        var sock: Socket? = null
+        return try {
+            val s = openSocket(4000) ?: return false
+            sock = s
+            s.soTimeout = 20_000
+            s.getOutputStream().apply {
+                write((SatNet.msg("fetch").put("pin", cfg.pin).put("dev", cfg.devId).put("session", sid).put("path", path).put("offset", have).toString() + "\n").toByteArray(Charsets.UTF_8))
+                flush()
+            }
+            val input = s.getInputStream()
+            // سطر الرأس نقرأه بايت ببايت (مش BufferedReader) عشان ما ياكل أول البايتات الخام
+            val head = java.io.ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                if (b < 0) return false
+                if (b == '\n'.code) break
+                head.write(b)
+                if (head.size() > 4096) return false
+            }
+            val h = JSONObject(head.toString("UTF-8"))
+            if (h.optString("t") != "file" || h.optLong("size") != size) return false
+            val buf = ByteArray(64 * 1024)
+            var left = size - have
+            RandomAccessFile(part, "rw").use { raf ->
+                raf.seek(have)
+                var got = have
+                while (left > 0) {
+                    val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    if (n < 0) return false
+                    raf.write(buf, 0, n)
+                    left -= n; got += n
+                    progress(got)
+                }
+            }
+            if (dest.exists()) dest.delete()
+            part.renameTo(dest)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try { sock?.close() } catch (_: Throwable) {}
         }
     }
 

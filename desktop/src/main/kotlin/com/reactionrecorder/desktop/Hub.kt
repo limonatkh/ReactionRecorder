@@ -38,6 +38,10 @@ object Hub {
         @Volatile var frameAt = 0L
         @Volatile var frames = 0
         @Volatile var cfgs: JSONObject? = null
+        // المرحلة 5: تسليم جلسة لهالجوال للمونتاج
+        @Volatile var takeSid = ""
+        @Volatile var takePct = -1
+        @Volatile var takeMsg = ""
         @Volatile var caps: JSONObject? = null
         @Volatile var addr = ""
         @Volatile var muted = Settings.str("mute_$id") == "true"
@@ -69,7 +73,8 @@ object Hub {
     @Volatile var pauseAtMs = 0L; private set
     @Volatile var pausedMs = 0L; private set
     /** آخر جلسة (للعرض بعد الإيقاف: تقدّم جمع الملفات) */
-    @Volatile var lastSession: String? = null; private set
+    /** آخر جلسة (لما البرنامج يفتح من جديد: أحدث جلسة حقيقية محفوظة، عشان تقدر تبعتها للجوال) */
+    @Volatile var lastSession: String? = try { SessionStore.list().firstOrNull { it.id.startsWith("p") && it.ended }?.id } catch (_: Throwable) { null }; private set
 
     @Volatile var running = false; private set
     @Volatile var port = SatNet.PORT; private set
@@ -179,6 +184,7 @@ object Hub {
         when (first.optString("t")) {
             "hello" -> control(ss, first, socket.inetAddress?.hostAddress ?: "")
             "upload" -> upload(ss, first)
+            "fetch" -> fetch(ss, first)
             else -> ss.close()
         }
     }
@@ -248,6 +254,13 @@ object Hub {
                 changed()
             }
             "have" -> onHave(link, m)
+            "takep" -> { link.takeSid = m.optString("session"); link.takePct = m.optInt("pct").coerceIn(0, 99); link.takeMsg = ""; changed() }
+            "took" -> {
+                link.takeSid = m.optString("session")
+                if (m.optBoolean("ok")) { link.takePct = 100; link.takeMsg = "" } else { link.takePct = -1; link.takeMsg = m.optString("why", "ما زبط") }
+                log("took ${link.takeSid} by ${link.name}: ok=${m.optBoolean("ok")} ${m.optString("why")}")
+                changed()
+            }
             "lvl" -> {
                 link.level = m.optInt("l")
                 val now = System.currentTimeMillis()
@@ -578,6 +591,75 @@ object Hub {
                 if (!dv.uploaded) { dv.started = true; need = true }
             }
             if (need && s.ended) link.sock?.send(SatNet.msg("send").put("session", sid))
+        }
+    }
+
+    // ───────── المرحلة 5: تسليم الجلسة لجوال يعمل المونتاج ─────────
+    // الكمبيوتر بيعرض الجلسة (take) مع قائمة ملفاتها؛ الجوال بيسحب كل ملف على اتصال لحاله (fetch) مع استئناف،
+    // وsession.json آخر واحد عشان الجلسة ما تبين بمشاريعه قبل ما توصل كاملة.
+
+    /** الملفات المسموح سحبها لكل جلسة معروضة (ما بنقدّم إلا اللي عرضناه) */
+    private val offered = ConcurrentHashMap<String, Map<String, java.io.File>>()
+
+    /** ملفات الجلسة بمسارات نسبية (dev/audio.wav …)، session.json بالآخر. بدون .part ولا ملفات مؤقتة */
+    fun sessionFiles(sid: String): List<Pair<String, java.io.File>> {
+        val root = SessionStore.dir(sid)
+        val out = ArrayList<Pair<String, java.io.File>>()
+        root.walkTopDown().filter { it.isFile }.forEach { f ->
+            val rel = f.relativeTo(root).invariantSeparatorsPath
+            if (rel.endsWith(".part") || rel.endsWith(".tmp") || rel == "session.json") return@forEach
+            if (rel.count { it == '/' } > 1) return@forEach // بس ملفات الجلسة وملفات الأجهزة مباشرة
+            out += rel to f
+        }
+        out.sortBy { it.first }
+        out += "session.json" to java.io.File(root, "session.json")
+        return out
+    }
+
+    /** يعرض الجلسة على جوال (لازم تطبيقه نسخة 3 أو أحدث). false إذا مش موصول أو قديم أو بيسجّل */
+    fun offerTo(devId: String, sid: String): Boolean {
+        val l = links[devId] ?: return false
+        if (!l.connected || l.ver < 3 || l.recording) return false
+        val s = SessionStore.load(sid) ?: return false
+        val files = sessionFiles(sid).filter { it.second.exists() }
+        offered[sid] = files.toMap()
+        val arr = org.json.JSONArray()
+        for ((p, f) in files) arr.put(JSONObject().put("p", p).put("n", f.length()))
+        l.takeSid = sid; l.takePct = 0; l.takeMsg = ""
+        log("offer $sid to ${l.name}: ${files.size} files, ${files.sumOf { it.second.length() } / 1048576} MB")
+        changed()
+        return l.sock?.send(SatNet.msg("take").put("session", sid).put("kind", s.kind).put("wall", s.wallMs).put("files", arr)) == true
+    }
+
+    /** الجوال بيسحب ملف: fetch {pin, dev, session, path, offset} → {"t":"file","size"} وبعدها بايتات خام من offset للآخر */
+    private fun fetch(ss: SatSocket, h: JSONObject) {
+        try {
+            if (SatNet.normDigits(h.optString("pin")) != pin) { ss.close(); return }
+            val sid = h.optString("session")
+            val f = offered[sid]?.get(h.optString("path"))
+            if (f == null || !f.exists()) { ss.send(SatNet.msg("nofile")); ss.close(); return }
+            val size = f.length()
+            val off = h.optLong("offset").coerceIn(0L, size)
+            try { ss.socket.soTimeout = 20_000 } catch (_: Throwable) {}
+            ss.send(SatNet.msg("file").put("size", size))
+            val out = ss.socket.getOutputStream()
+            val buf = ByteArray(64 * 1024)
+            java.io.RandomAccessFile(f, "r").use { raf ->
+                raf.seek(off)
+                while (true) {
+                    val n = raf.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+            out.flush()
+        } catch (t: Throwable) {
+            log("fetch failed: ${t.message}")
+        } finally {
+            // الجوال بيسكّر لما يوصله كل إشي؛ نستنى شوي عشان ما ينقطع آخر جزء
+            try { ss.socket.shutdownOutput() } catch (_: Throwable) {}
+            try { ss.socket.soTimeout = 5000; ss.socket.getInputStream().read() } catch (_: Throwable) {}
+            ss.close()
         }
     }
 

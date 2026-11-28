@@ -210,6 +210,25 @@ class HubTest {
         }
         val pauses = org.json.JSONArray(java.io.File(SessionStore.dir(sid!!), "pauses.json").readText())
         assertEquals(1, pauses.length()); assertTrue(pauses.getJSONObject(0).has("b"))
+
+        // المرحلة 5: ابعت الجلسة كاملة لجوال (أول ملف بينقطع بالنص ولازم يكمل من وين وقف)
+        mic.cutFirstFetch = true
+        assertTrue(Hub.offerTo("rec-mic", sid!!), "العرض ما انبعت")
+        val t1 = System.currentTimeMillis()
+        while (mic.received == null && System.currentTimeMillis() - t1 < 15_000) Thread.sleep(200)
+        val recv = mic.received
+        assertNotNull(recv, "الجلسة ما وصلت للجوال")
+        val want = Hub.sessionFiles(sid)
+        assertEquals("session.json", want.last().first)
+        assertTrue(want.any { it.first == "rec-cam/video.mp4" } && want.any { it.first == "pauses.json" })
+        for ((p, f) in want) {
+            val g = java.io.File(recv, p)
+            assertTrue(g.exists(), "$p ما وصل للجوال")
+            assertTrue(f.readBytes().contentEquals(g.readBytes()), "$p المحتوى مختلف")
+        }
+        assertTrue(recv.walkTopDown().none { it.name.endsWith(".part") }, "ضل ملف .part")
+        Thread.sleep(300)
+        assertEquals(100, Hub.links["rec-mic"]!!.takePct)
         threads.forEach { it.join() }
         Hub.stop()
     }
