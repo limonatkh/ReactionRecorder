@@ -11,7 +11,7 @@
 
 ## Repo layout
 - `ReactionRecorder/` — the Android app (Kotlin, views built in code, no XML layouts). Main sources in `ReactionRecorder/app/src/main/java/com/reactionrecorder/`.
-- `desktop/` — the Windows control-room app (stage 1 done: hub, QR/PIN, preview grid). See `docs/DESKTOP_PLAN.md` and the section below.
+- `desktop/` — the Windows control-room app (stages 1–5 built: hub, preview, recording, full camera control, alerts, hand-off to a phone for editing). See `docs/DESKTOP_PLAN.md` and the section below.
 - `ux/` — emulator tour (`tour.py`), report checks, browser-join test.
 - `.github/workflows/build.yml` — builds the APK and publishes it as a **draft** release (drafts are visible only to the owner).
 - `.github/workflows/ux.yml` — full emulator tour (~1.5 h). Results go to a draft release `ux-N` (screenshots, logs, exported videos).
@@ -32,6 +32,8 @@
 - Installer: `.\package.ps1` → `desktop\build\compose\binaries\main\msi\`. It forces an English locale because jpackage/WiX breaks on Arabic Windows (Arabic digits in WiX ids).
 - Firewall: inbound TCP 47600–47609 is allowed on Private networks, plus from the laptop hotspot range `192.168.137.0/24` on any profile. Café Wi-Fi is usually "Public", so test over the laptop's Mobile Hotspot.
 - Settings (PIN, hub id, preview interval) are stored in `%APPDATA%\ReactionRecorderDesktop\settings.json`, not in the repo.
+- Hand-off (stage 5): after all files arrive, "ابعت للجوال للمونتاج" sends the session to a connected phone (app ≥ 5.9.3, protocol v3 `take`/`fetch`); it lands in the phone's "My projects". Session folders already use the phone's layout; times stay on the PC clock (no conversion needed).
+- Testing a real phone: laptop Mobile Hotspot + wireless adb (`adb tcpip 5555` once over USB, then `adb connect <phone-ip>:5555`). Drive it with `adb shell input` / `uiautomator dump` (tap by text, not coordinates — the phone may be in landscape).
 - Phone quirk: when a phone switches mic → camera+mic, it doesn't start its camera for preview by itself; the hub resends `pv` after the `cfgs` role change.
 
 ## Product rules the owner set

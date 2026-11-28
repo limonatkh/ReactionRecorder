@@ -115,6 +115,59 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
         )
     }
 
+    /** المرحلة 5: زي الجوال، بيسحب ملفات الجلسة من الكمبيوتر (session.json آخر إشي) لمجلد recv/<sid> */
+    @Volatile var received: java.io.File? = null
+    /** للتجربة: يقطع أول ملف بالنص عشان نجرب الاستئناف */
+    @Volatile var cutFirstFetch = false
+    private fun receive(ctl: SatSocket, m: org.json.JSONObject) {
+        val sid = m.optString("session")
+        val out = java.io.File(dir, "recv/$sid").also { it.mkdirs() }
+        val arr = m.optJSONArray("files")!!
+        val files = (0 until arr.length()).map { arr.getJSONObject(it) }.sortedBy { if (it.optString("p") == "session.json") 1 else 0 }
+        for (o in files) {
+            val p = o.optString("p"); val n = o.optLong("n")
+            val dest = java.io.File(out, p).also { it.parentFile.mkdirs() }
+            var ok = false; var tries = 0
+            while (!ok && tries < 3) { tries++; ok = fetch(sid, p, n, dest) }
+            if (!ok) { ctl.send(SatNet.msg("took").put("session", sid).put("ok", false).put("why", "fetch $p")); return }
+            ctl.send(SatNet.msg("takep").put("session", sid).put("pct", 50))
+        }
+        received = out
+        ctl.send(SatNet.msg("took").put("session", sid).put("ok", true))
+        println("[$name] received $sid")
+    }
+
+    private fun fetch(sid: String, p: String, size: Long, dest: java.io.File): Boolean {
+        val part = java.io.File(dest.path + ".part")
+        val have = if (part.exists()) part.length() else 0L
+        val s = Socket()
+        return try {
+            val h = if (host.contains(':')) host.substringBefore(':') else host
+            val pt = if (host.contains(':')) host.substringAfter(':').toInt() else SatNet.PORT
+            s.connect(InetSocketAddress(h, pt), 3500); s.soTimeout = 10_000
+            s.getOutputStream().write((SatNet.msg("fetch").put("pin", pin).put("dev", id).put("session", sid).put("path", p).put("offset", have).toString() + "\n").toByteArray())
+            val inp = s.getInputStream()
+            val head = java.io.ByteArrayOutputStream()
+            while (true) { val b = inp.read(); if (b < 0) return false; if (b == '\n'.code) break; head.write(b) }
+            val hj = org.json.JSONObject(head.toString("UTF-8"))
+            if (hj.optString("t") != "file" || hj.optLong("size") != size) return false
+            var left = size - have
+            val buf = ByteArray(32 * 1024)
+            java.io.RandomAccessFile(part, "rw").use { raf ->
+                raf.seek(have)
+                while (left > 0) {
+                    val want = if (cutFirstFetch && have == 0L && size > 1000) minOf(buf.size.toLong(), left, size / 2 - (size - left)) else minOf(buf.size.toLong(), left)
+                    if (want <= 0) { cutFirstFetch = false; return false } // انقطاع مقصود بالنص
+                    val n = inp.read(buf, 0, want.toInt())
+                    if (n < 0) return false
+                    raf.write(buf, 0, n); left -= n
+                }
+            }
+            if (dest.exists()) dest.delete()
+            part.renameTo(dest)
+        } catch (_: Throwable) { false } finally { try { s.close() } catch (_: Throwable) {} }
+    }
+
     private fun uploadSession(ctl: SatSocket, sid: String) {
         val d = java.io.File(dir, sid)
         if (!d.exists()) { ctl.send(SatNet.msg("nosession").put("session", sid)); return }
@@ -157,7 +210,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
     fun run(secs: Int): Boolean {
         val ss = try { open(host) } catch (t: Throwable) { println("[$name] FAIL: ما قدرت أتصل: ${t.message}"); return false }
         ss.send(
-            SatNet.msg("hello").put("pin", pin).put("id", id).put("name", name).put("role", role).put("ver", SatNet.VERSION)
+            SatNet.msg("hello").put("pin", pin).put("id", id).put("name", name).put("role", role).put("ver", 3)
                 .put("lid", "fake").put("lleft", -1L).put("own", false),
         )
         val w = ss.read()
@@ -239,6 +292,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
                     Thread { uploadSession(ss, sid) }.also { it.isDaemon = true }.start()
                 }
                 "flip" -> println("[$name] got flip")
+                "take" -> Thread { receive(ss, m) }.also { it.isDaemon = true }.start()
             }
         }
         alive = false
