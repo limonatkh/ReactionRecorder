@@ -61,7 +61,7 @@ class HubTest {
         assertEquals(2, l.caps?.optInt("v"), "caps v2 ما وصل")
         assertTrue(l.caps!!.optBoolean("manualFocus"))
         val o = org.json.JSONObject().put("afLock", true).put("aeLock", true).put("awb", "cloudy").put("awbLock", true)
-            .put("focusDist", 2.5).put("fps", 24).put("lens", "2").put("zoom", 2.0).put("exp", -3).put("torch", true).put("gain", 1.5).put("aSrc", 2)
+            .put("focusDist", 2.5).put("fps", 24).put("lens", "2").put("zoom", 2.0).put("exp", -3).put("torch", true).put("gain", 1.5).put("aSrc", 2).put("saver", true)
         Hub.sendCfg("ctl-dev", o)
         Hub.sendCfg("ctl-dev", org.json.JSONObject().put("afx", 0.25).put("afy", 0.75))
         Hub.sendCfg("ctl-dev", org.json.JSONObject().put("restartCam", true))
@@ -104,7 +104,8 @@ class HubTest {
         val host = "127.0.0.1:${Hub.port}"
         val bad = FakeDev(host, Hub.pin, "bad-dev", "جوال مشاكل", both = true, test = false, n = 4).also { it.temp = 3; it.camFail = true; it.batOverride = 8 }
         val ok = FakeDev(host, Hub.pin, "ok-dev", "جوال تمام", both = false, test = false, n = 5)
-        val ts = listOf(bad, ok).map { d -> Thread { d.run(22) }.also { it.start() } }
+        val slow = FakeDev(host, Hub.pin, "slow-dev", "جوال بطيء", both = true, test = false, n = 6).also { it.fpsOut = 12.0 }
+        val ts = listOf(bad, ok, slow).map { d -> Thread { d.run(30) }.also { it.start() } }
         Thread.sleep(1500)
         var keys = Alerts.compute().map { it.key }
         assertTrue("hot-bad-dev" in keys && "bat-bad-dev" in keys, "تنبيهات قبل التسجيل: $keys")
@@ -115,6 +116,10 @@ class HubTest {
         Hub.mark("star"); Hub.mark("x")
         keys = Alerts.compute().map { it.key }
         assertTrue("cam-bad-dev" in keys, "ما طلع تنبيه الكمرة وقفت: $keys")
+        assertTrue(keys.none { it == "fps-ok-dev" || it == "fps-bad-dev" }, "تنبيه إطارات بالغلط: $keys")
+        Thread.sleep(4500) // تنبيه الإطارات بيستنى 4 ثواني ورا بعض
+        keys = Alerts.compute().map { it.key }
+        assertTrue("fps-slow-dev" in keys, "ما طلع تنبيه ضياع الإطارات: $keys")
         Hub.stopSession()
         val marks = org.json.JSONArray(java.io.File(SessionStore.dir(sid), "marks.json").readText())
         assertEquals(2, marks.length()); assertEquals("star", marks.getJSONObject(0).getString("k"))
@@ -123,7 +128,8 @@ class HubTest {
         Thread.sleep(2500)
         val c = Hub.quickCheck()!!
         assertTrue(c.startsWith("c"))
-        Thread.sleep(6500)
+        val tq = System.currentTimeMillis()
+        while (Hub.activeSession != null && System.currentTimeMillis() - tq < 10_000) Thread.sleep(200)
         assertEquals(null, Hub.activeSession, "الفحص ما وقف لحاله")
         val t0 = System.currentTimeMillis()
         while (System.currentTimeMillis() - t0 < 10_000 && SessionStore.load(c)!!.devices.values.any { !it.uploaded }) Thread.sleep(300)

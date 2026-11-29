@@ -205,6 +205,7 @@ fun Controls(l: DevView, always: Boolean = false) {
                 Toggle("خطوط", UiPrefs.guides[l.id] == true) { UiPrefs.guides[l.id] = it }
             }
             if (k.optBoolean("flash")) Toggle("الفلاش", c.optBoolean("torch")) { send("torch" to it) }
+            c.optString("torchErr").takeIf { it.isNotEmpty() && c.optBoolean("torch") }?.let { Text("⚠ $it", color = Accent, fontSize = 12.sp) }
             val zmin = k.optDouble("zmin", 1.0).toFloat(); val zmax = k.optDouble("zmax", 1.0).toFloat()
             if (zmax > zmin) SliderRow("الزوم", c.optDouble("zoom", 1.0).toFloat(), zmin..zmax, { String.format(java.util.Locale.US, "×%.1f", it) }) { send("zoom" to it.toDouble()) }
 
@@ -254,6 +255,7 @@ fun Controls(l: DevView, always: Boolean = false) {
             }
             Text("بعد ما يبلّش التسجيل:", color = TextDim, fontSize = 12.sp)
             Chips(listOf("off", "now", "10s"), c.optString("screenOff", "off"), { mapOf("off" to "خليها", "now" to "طفّيها فورًا", "10s" to "بعد 10 ثواني")[it]!! }) { send("screenOff" to it) }
+            Toggle("وضع التوفير (والشاشة مطفية: معاينة كل 15 ثانية، بدون اهتزاز)", c.optBoolean("saver")) { send("saver" to it) }
             if (c.has("adminOk") && !c.optBoolean("adminOk")) Text("أول مرة: الجوال رح يطلب إذن «مسؤول الجهاز» عشان يقدر يطفّي الشاشة. وافق عليه مرة وحدة.", color = Accent, fontSize = 12.sp)
             Text("الشاشة بتنطفي فعليًا (مش تعتيم). التسجيل بيضل شغّال، والجوال بيهزّ لما يبلّش ويوقف.", color = TextDim, fontSize = 12.sp)
         }

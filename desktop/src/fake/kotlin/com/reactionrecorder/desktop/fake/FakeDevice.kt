@@ -86,6 +86,8 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
     // للتجربة: مشاكل وهمية عشان نشوف التنبيهات
     @Volatile var temp = 0
     @Volatile var camFail = false
+    /** الإطارات المكتوبة بالثانية وقت التسجيل (للتجربة: أقل من 30 = عم يضيّع صور) */
+    @Volatile var fpsOut = 30.0
     @Volatile var silent = false
     @Volatile var batOverride: Int? = null
     @Volatile var curSession = ""
@@ -223,7 +225,7 @@ class FakeDev(val host: String, val pin: String, val id: String, val name: Strin
             var bat = batOverride ?: (90 - n)
             while (alive) {
                 val lvl = if (silent) 0 else (Math.random() * 3000).toInt()
-                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L).put("temp", temp).put("rssi", -60).put("scr", screenOn).also { if (recording) it.put("camOk", !camFail) })) break
+                if (!ss.send(SatNet.msg("lvl").put("l", lvl).put("rec", recording).put("bat", bat).put("free", 25_000L + n * 1000).put("ll", -1L).put("temp", temp).put("rssi", -60).put("scr", screenOn).also { if (recording) it.put("camOk", !camFail).put("fpsCam", 30.0).put("fpsOut", fpsOut).put("fpsWant", 30) })) break
                 if (Math.random() < 0.01) bat = (bat - 1).coerceAtLeast(5)
                 try { Thread.sleep(500) } catch (_: Throwable) { break }
             }
