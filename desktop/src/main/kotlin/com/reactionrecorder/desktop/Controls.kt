@@ -255,6 +255,7 @@ fun Controls(l: DevView, always: Boolean = false) {
             }
             Text("بعد ما يبلّش التسجيل:", color = TextDim, fontSize = 12.sp)
             Chips(listOf("off", "now", "10s"), c.optString("screenOff", "off"), { mapOf("off" to "خليها", "now" to "طفّيها فورًا", "10s" to "بعد 10 ثواني")[it]!! }) { send("screenOff" to it) }
+            Toggle("وضع التوفير (والشاشة مطفية: معاينة كل 15 ثانية، بدون اهتزاز)", c.optBoolean("saver")) { send("saver" to it) }
             if (c.has("adminOk") && !c.optBoolean("adminOk")) Text("أول مرة: الجوال رح يطلب إذن «مسؤول الجهاز» عشان يقدر يطفّي الشاشة. وافق عليه مرة وحدة.", color = Accent, fontSize = 12.sp)
             Text("الشاشة بتنطفي فعليًا (مش تعتيم). التسجيل بيضل شغّال، والجوال بيهزّ لما يبلّش ويوقف.", color = TextDim, fontSize = 12.sp)
         }

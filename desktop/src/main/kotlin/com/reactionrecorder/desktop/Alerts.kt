@@ -43,6 +43,9 @@ object Alerts {
             if (l.rssi != 0 && l.rssi < -78) out += Alert("wifi-${l.id}", "الواي فاي عند $n ضعيف (${l.rssi}) — قرّبه من الراوتر", false)
             if (l.recording) {
                 if (l.camOk == false) out += Alert("cam-${l.id}", "كمرة $n وقفت تصوّر! (الصوت لسا شغّال)", true)
+                // ناقص أكثر من 4 ثواني ورا بعض: الجوال عم يضيّع صور (سخونة، ضغط، أو الشاشة مطفية)
+                if (l.camOk != false && l.fpsLowSince > 0 && now - l.fpsLowSince > 4_000)
+                    out += Alert("fps-${l.id}", "كمرة $n عم تضيّع صور: ${l.fpsOut.toInt()} إطار بالثانية بدل ${l.fpsWant}", l.fpsOut < l.fpsWant * 0.5)
                 if (now - l.loudAt > 30_000) out += Alert("mute-${l.id}", "مايك $n ساكت من ${(now - l.loudAt) / 1000} ثانية", false)
                 if (now - l.clipAt < 3_000) out += Alert("clip-${l.id}", "صوت $n عالي لدرجة التشويش — بعّد المايك أو نزّل التكبير", true)
             }

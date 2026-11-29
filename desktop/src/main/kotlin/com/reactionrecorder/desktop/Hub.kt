@@ -49,6 +49,12 @@ object Hub {
         @Volatile var temp = -1
         @Volatile var rssi = 0
         @Volatile var camOk: Boolean? = null
+        /** إطارات بالثانية وقت التسجيل: من الكاميرا / المكتوبة / المطلوبة (-1 = مش معروف) */
+        @Volatile var fpsCam = -1.0
+        @Volatile var fpsOut = -1.0
+        @Volatile var fpsWant = 30
+        /** من إيمتى الإطارات المكتوبة أقل من المطلوب (0 = مش ناقصة) */
+        @Volatile var fpsLowSince = 0L
         /** شاشة الجوال شغّالة؟ (null = جوال قديم ما بيبعتها) */
         @Volatile var screenOn: Boolean? = null
         @Volatile var loudAt = System.currentTimeMillis()
@@ -278,6 +284,8 @@ object Hub {
                 link.temp = m.optInt("temp", -1)
                 link.rssi = if (m.has("rssi")) m.optInt("rssi") else 0
                 link.camOk = if (m.has("camOk")) m.optBoolean("camOk") else null
+                link.fpsCam = m.optDouble("fpsCam", -1.0); link.fpsOut = m.optDouble("fpsOut", -1.0); link.fpsWant = m.optInt("fpsWant", 30)
+                if (link.fpsOut >= 0 && link.fpsOut < link.fpsWant * 0.75) { if (link.fpsLowSince == 0L) link.fpsLowSince = now } else link.fpsLowSince = 0L
                 link.screenOn = if (m.has("scr")) m.optBoolean("scr") else null
                 val rec = m.optBoolean("rec")
                 val bat = m.optInt("bat", -1)
