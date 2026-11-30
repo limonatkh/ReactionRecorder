@@ -234,3 +234,79 @@ fun fileLabel(f: String) = when (f) {
     "meta.json" -> "معلومات التسجيل"
     else -> f
 }
+
+// ───────── كل الجلسات: تصفّح الجلسات القديمة وابعث أي وحدة للجوال للمونتاج ─────────
+
+private data class SessRow(
+    val id: String, val wall: Long, val check: Boolean, val durMs: Long, val ended: Boolean,
+    val people: Int, val devs: Int, val inCount: Int, val sizeMb: Long,
+)
+
+private fun loadRows(): List<SessRow> = SessionStore.list().map { s ->
+    val need = s.devices.values.filter { it.started }
+    val paused = s.pauses.sumOf { (it[1] - it[0]).coerceAtLeast(0L) }
+    val dur = if (s.endElapsedNs > s.startElapsedNs) (s.endElapsedNs - s.startElapsedNs - paused) / 1_000_000 else 0L
+    val people = try { org.json.JSONObject(s.extra).optJSONArray("people")?.length() ?: 0 } catch (_: Throwable) { 0 }
+    val size = try { SessionStore.dir(s.id).walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1048576 } catch (_: Throwable) { 0L }
+    SessRow(s.id, s.wallMs, s.id.startsWith("c"), dur, s.ended, people, need.size, need.count { it.uploaded }, size)
+}
+
+@Composable
+fun SessionsPanel(devices: List<DevView>) {
+    var rows by remember { mutableStateOf<List<SessRow>?>(null) }
+    var showChecks by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { loadRows() } catch (_: Throwable) { emptyList() } }
+            delay(3000)
+        }
+    }
+    val list = rows
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("كل الجلسات", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(12.dp))
+            if (list != null) Text("${list.count { !it.check }} جلسة", color = TextDim, fontSize = 14.sp)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { showChecks = !showChecks }) { Text(if (showChecks) "خبّي الفحوصات السريعة" else "ورجيني الفحوصات السريعة", fontSize = 13.sp) }
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            list == null -> Text("عم نقرأ الجلسات…", color = TextDim)
+            list.none { showChecks || !it.check } -> Text("لسا ما في جلسات. ابدأ تسجيل من فوق.", color = TextDim, fontSize = 15.sp)
+            else -> androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(list.filter { showChecks || !it.check }.size) { i ->
+                    val r = list.filter { showChecks || !it.check }[i]
+                    SessionRowCard(r, devices)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionRowCard(r: SessRow, devices: List<DevView>) {
+    val fmt = remember { java.text.SimpleDateFormat("dd-MM  HH:mm", java.util.Locale.US) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text((if (r.check) "فحص سريع · " else "بودكاست · ") + fmt.format(java.util.Date(r.wall)), color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(12.dp))
+            Text(clock(r.durMs) + "  ·  " + (if (r.people > 0) count(r.people, "شخص واحد", "شخصين", "أشخاص") + "  ·  " else "") + count(r.devs, "جهاز واحد", "جهازين", "أجهزة") + "  ·  ${r.sizeMb} ميغا", color = TextDim, fontSize = 13.sp)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { openFolder(r.id) }) { Text("افتح المجلد", fontSize = 13.sp) }
+        }
+        when {
+            !r.ended -> Text("الجلسة ما انقفلت صح (يمكن البرنامج تسكّر وقت التسجيل)", color = Accent, fontSize = 13.sp)
+            r.inCount < r.devs -> Text("وصل ${r.inCount} من ${r.devs} — الباقي بيبعتوا لما يرجعوا يتصلوا", color = Accent, fontSize = 13.sp)
+            !r.check -> HandOff(r.id, devices)
+        }
+    }
+}
+
+/** العدد بالعربي: 1 = «جهاز واحد»، 2 = «جهازين»، 3–10 = «3 أجهزة»، أكثر = «11 جهاز» */
+fun count(n: Int, one: String, two: String, many: String): String = when (n) {
+    1 -> one
+    2 -> two
+    in 3..10 -> "$n $many"
+    else -> "$n " + one.substringBefore(' ')
+}
