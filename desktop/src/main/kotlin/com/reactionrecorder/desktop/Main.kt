@@ -85,6 +85,7 @@ data class DevView(
     val cfgs: org.json.JSONObject?, val caps: org.json.JSONObject?, val muted: Boolean,
     val screenOn: Boolean? = null,
     val ver: Int = 0, val takeSid: String = "", val takePct: Int = -1, val takeMsg: String = "",
+    val fpsOut: Double = -1.0, val fpsWant: Int = 30,
 )
 
 data class MicView(val key: String, val id: String, val name: String, val on: Boolean, val cam: String, val level: Int, val error: String, val rec: Boolean)
@@ -103,7 +104,7 @@ data class HubView(
 fun hubView(): HubView {
     val ips = SatNet.localIps()
     val devs = Hub.links.values.map {
-        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct, it.cfgs, it.caps, it.muted, it.screenOn, it.ver, it.takeSid, it.takePct, it.takeMsg)
+        DevView(it.id, it.name, it.role, it.connected, it.recording, it.battery, it.freeMb, it.quality, it.rttMs, it.frame, it.frameAt, it.level, it.transfer, it.transferPct, it.cfgs, it.caps, it.muted, it.screenOn, it.ver, it.takeSid, it.takePct, it.takeMsg, it.fpsOut, it.fpsWant)
     }.sortedWith(compareBy<DevView>({ !it.connected }, { it.name }))
     val mics = LocalMics.mics.values.map { MicView(it.key, it.id, it.name, it.on, it.cam, it.level, it.error, it.rec != null) }.sortedBy { it.key }
     val last = if (Hub.activeSession == null) Hub.lastSession else null
@@ -214,6 +215,8 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
             Text("الأجهزة", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(16.dp))
             Text("موصول: $on    كمرات: $cams    مايكات: $mics", color = TextDim, fontSize = 15.sp)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { UiPrefs.sessions.value = !UiPrefs.sessions.value }) { Text(if (UiPrefs.sessions.value) "◀ رجوع للأجهزة" else "📁 كل الجلسات", fontSize = 14.sp) }
         }
         if (on > 10) {
             Text(
@@ -223,7 +226,9 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
         }
         Spacer(Modifier.height(12.dp))
         val big = v.bigId?.let { id -> all.firstOrNull { it.id == id } }
-        if (big != null) {
+        if (UiPrefs.sessions.value) {
+            SessionsPanel(v.devices)
+        } else if (big != null) {
             // المكبّر بياخذ مكان الشبكة كلها (مش مربع فوق مربع)
             BigView(big, v.now)
         } else if (all.isEmpty()) {
@@ -301,6 +306,8 @@ private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
         Info("البطارية", if (l.battery >= 0) "${l.battery}%" else "—", if (l.battery in 0..15) Red else TextMain)
         Info("المساحة", storageText(l), if (l.freeMb in 0..2000) Accent else TextMain)
         if (l.connected) Info("الشبكة", netText(l.rttMs), TextMain)
+        // وقت التسجيل: كم صورة بالثانية عم تنكتب فعلًا (أقل من المطلوب = عم يضيّع)
+        if (l.recording && l.fpsOut >= 0) Info("الصور", "${l.fpsOut.toInt()} من ${l.fpsWant} بالثانية", if (l.fpsOut < l.fpsWant * 0.75) Accent else TextMain)
         if (!l.connected) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { Hub.forget(l.id) }) { Text("شيله من القائمة", fontSize = 13.sp) }
