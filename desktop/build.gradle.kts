@@ -67,3 +67,11 @@ compose.desktop {
         }
     }
 }
+
+// تجربة أوتوماتيكية على جوال حقيقي (غرفة التحكم لازم تكون مسكّرة): ./gradlew realPhoneTest --args="<adb-serial>"
+tasks.register<JavaExec>("realPhoneTest") {
+    group = "verification"
+    classpath = sourceSets["fake"].runtimeClasspath
+    mainClass.set("com.reactionrecorder.desktop.fake.RealPhoneTestKt")
+    systemProperty("rr.sessions", layout.buildDirectory.dir("realtest/sessions").get().asFile.absolutePath)
+}
