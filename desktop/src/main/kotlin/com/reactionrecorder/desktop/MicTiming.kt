@@ -53,7 +53,8 @@ object SoundAlign {
     const val E = 2000
     private const val MAX_LAG = E / 2 // ±نص ثانية
 
-    class Lag(val lag: Int, val r: Double)
+    /** second = أعلى تشابه بعيد عن القمة: قمة وحدة واضحة = نتيجة حقيقية، قمم متقاربة = صدفة */
+    class Lag(val lag: Int, val r: Double, val second: Double = 0.0)
     class Fix(val ms: Double, val r: Double, val windows: Int)
 
     /** أفضل L بحيث x[i+L] ≈ ref[i]، ومعامل الارتباط عنده */
@@ -69,14 +70,19 @@ object SoundAlign {
             while (i < n - MAX_LAG) { val u = a[i]; val v = b[i + l]; c += u * v; p += u * u; q += v * v; i += step }
             return c / sqrt(p * q + 1e-9)
         }
-        for (l in -MAX_LAG..MAX_LAG) { val r = at(l, 3); if (r > br) { br = r; bl = l } }
-        return Lag(bl, at(bl, 1))
+        val all = DoubleArray(MAX_LAG + 1) { at((it * 2) - MAX_LAG, 4) }
+        for (i in all.indices) if (all[i] > br) { br = all[i]; bl = i * 2 - MAX_LAG }
+        var sec = -1.0
+        for (i in all.indices) if (abs(i * 2 - MAX_LAG - bl) > E / 20) sec = max(sec, all[i])
+        for (l in bl - 1..bl + 1) if (abs(l) <= MAX_LAG) { val r = at(l, 1); if (l == bl - 1 || r > br) { br = r; bl = l } }
+        return Lag(bl, br, sec)
     }
 
     /** نتيجة موثوقة من عدة مقاطع، أو null (صوت مش واضح، أو المقاطع مش متفقة) */
     fun decide(l: List<Lag>, total: Int): Fix? {
-        val good = l.filter { it.r >= 0.45 && abs(it.lag) < MAX_LAG - 20 }
-        if (good.isEmpty() || (good.size < 2 && (total > 2 || good[0].r < 0.6))) return null
+        // الحدود انقاست على 5 جلسات حقيقية: كلها انلقطت، ومن 370 مقطع مخلوط (صوت جلسة مع جلسة ثانية) ولا واحد عدّى
+        val good = l.filter { it.r >= 0.4 && it.r - it.second >= 0.08 && abs(it.lag) < MAX_LAG - 20 }
+        if (good.size < (if (total < 6) 1 else 3) || (good.size == 1 && good[0].r < 0.6)) return null
         val s = good.map { it.lag }.sorted(); val med = s[s.size / 2]
         val near = good.filter { abs(it.lag - med) <= E * 15 / 1000 }
         if (near.size < max(1, Math.ceil(good.size * 0.7).toInt())) return null
@@ -135,12 +141,13 @@ object SoundAlign {
     fun measure(s: SessionInfo, mic: DevInfo, ref: DevInfo): Fix? = try {
         Src(SessionStore.devDir(s.id, mic.id), mic).use { a -> Src(SessionStore.devDir(s.id, ref.id), ref).use { b ->
             val dur = (s.endElapsedNs - s.startElapsedNs) / 1_000_000_000L
-            val w = if (dur >= 14) 10 else max(4, (dur - 3).toInt())
-            val slots = max(1, min(12, (dur - 2).toInt() / w))
-            val gap = (dur - 1 - w).toDouble() / max(1, slots - 1)
+            // مقاطع 7 ثواني كل ثانيتين؛ بالجلسة الطويلة 60 مقطع موزعين على كل الوقت (مجموعات من 3)
+            val w = min(7, max(4, (dur - 2).toInt()))
+            val n = max(1, ((dur - 1 - w) / 2).toInt() + 1)
+            val at0 = if (n <= 60) (0 until n).map { it * 2.0 } else (0 until 20).flatMap { g -> val b = g * (n - 3) / 19; listOf(b * 2.0, b * 2.0 + 2, b * 2.0 + 4) }
             val res = ArrayList<Lag>(); var tried = 0
-            for (i in 0 until slots) {
-                val at = s.startElapsedNs + ((0.5 + if (slots > 1) i * gap else 0.0) * 1e9).toLong()
+            for (p in at0) {
+                val at = s.startElapsedNs + ((0.5 + p) * 1e9).toLong()
                 val x = a.env(at, w) ?: continue; val y = b.env(at, w) ?: continue
                 tried++; res += best(x, y)
             }
@@ -156,6 +163,9 @@ object SoundAlign {
         audio.put("t0raw", audio.getLong("t0")).put("t0", audio.getLong("t1") - span)
         return true
     }
+
+    /** للعرض بغرفة التحكم: لكل جلسة، كيف انضبط مايك الكمبيوتر */
+    val notes = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, String>>()
 
     private fun shift(audio: JSONObject, ns: Long) {
         for (k in listOf("t0", "t1", "fallbackStart")) audio.put(k, audio.getLong(k) + ns)
@@ -185,9 +195,11 @@ object SoundAlign {
                     shift(a, (f.second.ms * 1e6).toLong())
                     a.put("fix", JSONObject().put("ms", f.second.ms).put("r", f.second.r).put("n", f.second.windows).put("ref", f.first.id))
                     Settings.put(key, f.second.ms.toInt())
+                    notes[sid] = true to "✓ صوت ${m.name} انضبط على صوت ${f.first.name}"
                     Hub.log("align ${m.name}: ${"%.1f".format(java.util.Locale.US, f.second.ms)}ms by sound with ${f.first.name} (r=${"%.2f".format(java.util.Locale.US, f.second.r)})")
                 } else if (!missing) {
-                    val ms = Settings.int(key, if (old) -85 else 0)
+                    val ms = Settings.int(key, if (old) -85 else -45)
+                    notes[sid] = false to "⚠ ${m.name}: صوته واطي أو ما سمع نفس الحكي، فالمزامنة تقديرية. قرّبه أو علّي صوته بويندوز."
                     shift(a, ms * 1_000_000L)
                     a.put("fix", JSONObject().put("ms", ms).put("r", 0).put("ref", ""))
                     Hub.log("align ${m.name}: no clear shared sound, used last known ${ms}ms")

@@ -90,6 +90,7 @@ private fun Collected(v: HubView) {
         Spacer(Modifier.width(12.dp))
         TextButton(onClick = { openFolder(v.lastSession!!) }) { Text("افتح المجلد") }
     }
+    SoundAlign.notes[v.lastSession]?.let { (ok, t) -> Text(t, color = if (ok) Green else Accent, fontSize = 13.sp) }
     // المرحلة 5: ابعت الجلسة لجوال يعمل المونتاج (بعد ما توصل كل الملفات، ومش للفحص السريع)
     if (!v.isCheck && need.isNotEmpty() && done == need.size) HandOff(v.lastSession!!, v.devices)
     for (g in need) {
