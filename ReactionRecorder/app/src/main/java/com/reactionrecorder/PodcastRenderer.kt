@@ -1800,6 +1800,7 @@ class PodcastRenderer(
             if (m != p.micDev && m.isNotEmpty()) warnings += tx("صوت ${p.name}: استُعمل مايك كاميرته لأن ملف مايكه لم يصل", "${p.name}: used the camera's audio because the mic file did not arrive")
         }
         for ((dev, ppl) in byDev) {
+            if (s.devices[dev]?.useAudio == false) { warnings += tx("صوت ${setup.people[ppl[0]].name} مطفي (ما تستعمل صوته)", "${setup.people[ppl[0]].name}'s audio is turned off"); continue }
             val src = PodAudioSrc.open(ctx, s, dev)
             if (src == null) { warnings += tx("مايك ${setup.people[ppl[0]].name} لم يصل — تُرك", "Microphone of ${setup.people[ppl[0]].name} not received — skipped"); continue }
             var g = 1f
@@ -1811,6 +1812,7 @@ class PodcastRenderer(
         }
         if (mics.isEmpty()) warnings += tx("لا يوجد صوت مايكات — سيكون الفيديو صامتًا", "No microphone audio — the video will be silent")
 
+        val audible = mics.flatMap { it.people }.toSet()
         val block = 4096
         val sub = 256
         val tmpBuf = FloatArray(block + sub * 2 + 64)
@@ -1833,9 +1835,7 @@ class PodcastRenderer(
                     if (an != null && setup.duck < 0.999f) {
                         val f = (tSec / an.frameSec).toInt()
                         if (f in 0 until an.frames) {
-                            val mine = mic.people.any { an.active.getOrNull(it)?.get(f) == true }
-                            val anyone = an.active.any { it[f] }
-                            if (!mine && anyone) target = setup.duck
+                            target = PodcastAnalyzer.micLevel(mic.people, audible, { an.active.getOrNull(it)?.get(f) == true }, setup.duck)
                         }
                     }
                     if (j > 0) mic.env += (target - mic.env) * (if (target > mic.env) attack else release)

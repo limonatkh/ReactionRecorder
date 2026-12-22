@@ -956,6 +956,12 @@ class PodcastEditActivity : BaseActivity() {
             }
         }
         if (cam) opts += tx("كاميرا عامة (بتجيب الكل)", "Wide camera (everyone)") to { setRole { st -> st.wides.add(dv.id) } }
+        opts += (if (dv.useAudio) tx("🔇 ما تستعمل صوته بالفيديو", "🔇 Don't use its audio") else tx("🔊 رجّع استعمل صوته", "🔊 Use its audio again")) to {
+            SessionStore.update(this, sid) { x -> x.devices[dv.id]?.let { it.useAudio = !dv.useAudio } }
+            p?.let { ProjectStore.save(this, sid, it) }
+            toast(tx("انحفظ — بنرجع نحلل التسجيل", "Saved — re-analysing the recording"))
+            recreate()
+        }
         opts += tx("🗑 شيله من المونتاج (الملفات بتضل)", "🗑 Remove from the edit (files kept)") to { setRole { } }
         opts += tx("🗑 احذفه نهائيًا مع ملفاته", "🗑 Delete it and its files") to {
             AlertDialog.Builder(this).setTitle(tx("حذف «${dv.name}» نهائيًا؟", "Delete “${dv.name}” for good?"))
@@ -1163,7 +1169,7 @@ class PodcastEditActivity : BaseActivity() {
                     else -> null
                 }
                 val icon = if (dv.role == "both") "🎥" else "🎤"
-                val stat = if (!dv.uploaded) tx(" (ما وصل)", " (not received)") else ""
+                val stat = (if (!dv.uploaded) tx(" (ما وصل)", " (not received)") else "") + (if (!dv.useAudio) tx(" 🔇 صوته مطفي", " 🔇 audio off") else "")
                 if (role == null) c.addView(txt("⚠ $icon ${dv.name}$stat — " + tx("مش مستعمل بالمونتاج", "not used in the edit"), 13f, "#FF9F0A"))
                 c.addView(rowOf(btn("$icon ${dv.name}$stat: " + (role ?: tx("حدد شو هو", "say what it is")), role == null) { deviceRole(dv) }))
                 if (dv.uploaded) c.addView(txt("📦 " + PodStudio.devSizes(this, sid, dv.id), 12f, "#9A9CA3"))

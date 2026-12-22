@@ -122,7 +122,8 @@ object PodStudio {
         if (oldFp != fp && anFile.exists()) { try { anFile.delete() } catch (_: Throwable) {}; changed = true }
         // مين أي جهاز (الأشخاص والكاميرات العامة): لو غيّرته بعد التسجيل بينعاد التحليل والمونتاج
         val rolesFile = File(SessionStore.dir(ctx, sid), "pod_roles.txt")
-        val roles = setup.people.joinToString(",") { "${it.camDev}/${it.micDev}" } + "#" + setup.wides.joinToString(",")
+        val roles = setup.people.joinToString(",") { "${it.camDev}/${it.micDev}" } + "#" + setup.wides.joinToString(",") +
+            s.devices.values.filter { !it.useAudio }.joinToString("") { "!" + it.id }
         val oldRoles = try { if (rolesFile.exists()) rolesFile.readText() else null } catch (_: Throwable) { null }
         if (oldRoles != null && oldRoles != roles && anFile.exists()) { try { anFile.delete() } catch (_: Throwable) {}; changed = true }
         try { rolesFile.writeText(roles) } catch (_: Throwable) {}
@@ -261,8 +262,16 @@ object PodStudio {
         }
     }
 
+    /** ⏸ الإيقاف المؤقت وقت التصوير (بودكاست أو فلوق، من الجوال أو اللابتوب) = مقطع محذوف من الفيديو، بتقدر ترجعه من المونتاج */
+    fun cutPauses(d: Data, p: PodProject) {
+        for ((pa, pb) in d.pauses) if (pb > pa + 0.05 && p.cuts.none { it.kind == PCut.PAUSE && kotlin.math.abs(it.a - pa) < 0.05 })
+            p.cuts.add(PCut(pa, pb, PCut.PAUSE, true))
+        p.cuts.sortBy { it.a }
+    }
+
     /** إعدادات الفلوق الافتراضية لمشروع جديد */
     private fun vlogDefaults(d: Data, p: PodProject) {
+        cutPauses(d, p)
         if (!d.setup.vlog) return
         p.st.glow = d.setup.glow
         // المونتاج الطبيعي: تلقائي على اللي بيحكي؛ إلا إذا اخترت كاميرات بإيدك وقت التصوير
@@ -270,9 +279,6 @@ object PodStudio {
         // أول ثواني قبل ما تفتح الكاميرا (أسود): بتنقص من البداية تلقائيًا
         if (d.vFirst > 0.25 && p.cuts.none { it.kind == PCut.PAUSE && it.a <= 0.01 })
             p.cuts.add(PCut(0.0, d.vFirst + 0.1, PCut.PAUSE, true))
-        // ⏸ الإيقاف المؤقت وقت التصوير = مقطع محذوف من الفيديو (بتقدر ترجعه من المونتاج)
-        for ((pa, pb) in d.pauses) if (pb > pa + 0.05 && p.cuts.none { it.kind == PCut.PAUSE && kotlin.math.abs(it.a - pa) < 0.05 })
-            p.cuts.add(PCut(pa, pb, PCut.PAUSE, true))
         p.cuts.sortBy { it.a }
     }
 

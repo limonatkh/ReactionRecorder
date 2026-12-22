@@ -55,11 +55,11 @@ All optional and backward compatible: an old device ignores unknown `cfg` fields
 | dev→hub | `cfgs` | `screenOff, adminOk` | current screen-off choice; whether the admin permission is granted |
 | dev→hub | `lvl` | `temp` (PowerManager thermal status 0–6), `rssi` (Wi-Fi dBm), `camOk` (while recording: a new camera frame arrived in the last 3 s), `scr` (screen on, PowerManager.isInteractive) | for alerts |
 
-Desktop-only (no protocol change): marks ⭐✖ go to `marks.json` in the session (`[{e: hub ns, k: "star"|"x"}]`); "quick check" is a 5 s session with `kind: "check"` and id `c…`.
+Desktop-only (no protocol change): marks ⭐✖ go to `markers.json` in the session (`[{e: hub ns, k: "star"|"oops"}]`, the file the phone editor reads; sessions from before 2026-12-22 had `marks.json` and are converted when sent); "quick check" is a 5 s session with `kind: "check"` and id `c…`.
 Not yet: `saver`, `lvl.drops`.
 
 ## Version 3 additions (app 5.9.3, desktop stage 5): hand a session to a phone for editing
-The laptop hub records the session in exactly the phone's `SessionStore` layout (`session.json`, `pauses.json`, `marks.json`, `<dev>/audio.wav|video.mp4|meta.json`; laptop mics are devices `pc-…` with one sample `[start, 0, 0]`). All times are on the hub clock (`extra.hubClock = "pc"`, `System.nanoTime`), and the phone's edit pipeline only uses times relative to `start` and the samples, so no clock conversion is needed. `hello.ver` = 3.
+The laptop hub records the session in exactly the phone's `SessionStore` layout (`session.json`, `pauses.json`, `markers.json`, `<dev>/audio.wav|video.mp4|meta.json`; laptop mics are devices `pc-…` with one sample `[start, 0, 0]`). All times are on the hub clock (`extra.hubClock = "pc"`, `System.nanoTime`), and the phone's edit pipeline only uses times relative to `start` and the samples, so no clock conversion is needed. `hello.ver` = 3.
 
 | dir | t | fields | meaning |
 |---|---|---|---|
@@ -71,3 +71,6 @@ Fetch connection (separate socket per file, mirror of upload):
 1. dev→hub `fetch {pin, dev, session, path, offset}` (`offset` = bytes already in `path.part`)
 2. hub→dev one JSON line `file {size}` (or `nofile`), then raw bytes from `offset` to the end; the device closes when it has them all.
 The hub only serves files it listed in the last `take` for that session. The phone writes into its own `SessionStore.dir(session)` and renames `.part` files when complete; `session.json` arrives last, so the session shows in "My projects" only when complete.
+
+Laptop mic timing: Windows delivers audio late, so `meta.json` times come from the earliest arrival per 5 s (`clockV: 2`), and after the phone files arrive `SoundAlign` compares the mic with a phone that heard the same sound and shifts `t0/t1` (`audio.fix = {ms, r, ref}`; `ref` empty = no clear shared sound, last measured value used).
+`devices[].useA = false` (muted in the control room): the phone editor never mixes that audio; it only uses it to detect who speaks when the person has no other mic.

@@ -37,12 +37,16 @@ object LocalMics {
     class WavOut(val file: File, val rate: Int) {
         private val raf = RandomAccessFile(file, "rw").also { it.setLength(0); it.write(ByteArray(44)) }
         @Volatile var frames = 0L; private set
-        var f0 = -1L; var t0 = 0L; var f1 = -1L; var t1 = 0L
+        private val clock = MicClock(rate)
+        val f0 get() = 0L
+        val f1 get() = frames
+        val t0 get() = clock.timeOf(0L)
+        val t1 get() = clock.timeOf(frames)
+        val ok get() = clock.ok
         @Synchronized fun write(b: ByteArray, n: Int, nowNs: Long) {
             raf.write(b, 0, n)
             frames += n / 2
-            if (f0 < 0) { f0 = frames; t0 = nowNs }
-            f1 = frames; t1 = nowNs
+            clock.add(frames, nowNs)
         }
         @Synchronized fun close() {
             val dataLen = frames * 2
@@ -178,10 +182,10 @@ object LocalMics {
         val r = m.rec ?: return false
         m.rec = null
         try { r.close() } catch (_: Throwable) {}
-        if (sessionId == null) return r.frames > 0
+        if (sessionId == null || !r.ok) return r.frames > 0
         val o = JSONObject().put("v", 1).put("session", sessionId).put("dev", m.id).put("role", "mic").put("name", m.name)
             .put("audio", JSONObject().put("file", "audio.wav").put("rate", r.rate).put("frames", r.frames)
-                .put("f0", r.f0).put("t0", r.t0).put("f1", r.f1).put("t1", r.t1).put("tsOk", r.f0 >= 0).put("fallbackStart", r.t0))
+                .put("f0", r.f0).put("t0", r.t0).put("f1", r.f1).put("t1", r.t1).put("tsOk", true).put("fallbackStart", r.t0).put("clockV", 2))
             .put("clock", "pc")
         try { File(SessionStore.devDir(sessionId, m.id), "meta.json").writeText(o.toString(), Charsets.UTF_8) } catch (_: Throwable) {}
         return r.frames > 0

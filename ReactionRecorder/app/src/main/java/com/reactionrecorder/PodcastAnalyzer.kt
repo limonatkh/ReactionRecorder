@@ -54,8 +54,24 @@ object PodcastAnalyzer {
             val d = SessionStore.devDir(ctx, s.id, dev)
             return File(d, "audio.wav").exists() && File(d, "meta.json").exists()
         }
-        return if (has(p.micDev)) p.micDev else if (has(p.camDev)) p.camDev else p.micDev
+        return pickMic(p, ::has) { s.devices[it]?.useAudio != false }
     }
+
+    /**
+     * مايك الشخص: مايكه، وإلا صوت كاميرته. المكتوم («ما تستعمل صوته») آخر خيار:
+     * بينفع نعرف منه مين بيحكي، بس الخلط بيتركه (PodcastRenderer).
+     */
+    fun pickMic(p: PodPerson, has: (String) -> Boolean, use: (String) -> Boolean): String {
+        val got = listOf(p.micDev, p.camDev).filter { has(it) }
+        return got.firstOrNull(use) ?: got.firstOrNull() ?: p.micDev
+    }
+
+    /**
+     * مستوى مايك بلحظة: كامل إذا صاحبه بيحكي أو ولا حدا مسموع بيحكي، وإلا بيوطى (duck).
+     * اللي مايكه مكتوم ما بينحسب «بيحكي»، عشان صوته الواصل لمايك غيره ما يوطى.
+     */
+    fun micLevel(mine: List<Int>, audible: Set<Int>, active: (Int) -> Boolean, duck: Float): Float =
+        if (mine.none(active) && audible.any(active)) duck else 1f
 
     /** هل وصل فيديو كاميرا هذا الشخص؟ */
     fun hasVideo(ctx: Context, s: SessionInfo, dev: String): Boolean {
