@@ -91,6 +91,17 @@ class MicTimingTest {
         assertEquals(-110.0, fx.getDouble("ms"), 1.5); assertEquals("", fx.getString("ref"))
     }
 
+    /** تسجيل قديم (بدون clockV) بدون صوت مشترك: بياخذ تأخير القديم، مش اللي اتعلّمناه من الجديد */
+    @Test
+    fun oldRecordingsDoNotUseNewLatency() {
+        val s = session("p100004", 110.0, false)
+        Settings.put("micLat_pc-t", -20)
+        val mf = File(SessionStore.devDir(s.id, "pc-t"), "meta.json")
+        val o = JSONObject(mf.readText()); o.getJSONObject("audio").remove("clockV"); mf.writeText(o.toString())
+        SoundAlign.alignSession(s.id)
+        assertEquals(-85.0, JSONObject(mf.readText()).getJSONObject("audio").getJSONObject("fix").getDouble("ms"), 0.1)
+    }
+
     @Test
     fun oldMarksAreConverted() {
         val s = SessionStore.create("p100003"); val d = SessionStore.dir(s.id)

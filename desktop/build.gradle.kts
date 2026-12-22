@@ -75,3 +75,11 @@ tasks.register<JavaExec>("realPhoneTest") {
     mainClass.set("com.reactionrecorder.desktop.fake.RealPhoneTestKt")
     systemProperty("rr.sessions", layout.buildDirectory.dir("realtest/sessions").get().asFile.absolutePath)
 }
+
+// تجربة على جوال حقيقي: الإيقاف والعلامات وضبط مايك اللابتوب بيوصلوا للمونتاج
+tasks.register<JavaExec>("handOffPhoneTest") {
+    group = "verification"
+    classpath = sourceSets["fake"].runtimeClasspath
+    mainClass.set("com.reactionrecorder.desktop.fake.HandOffPhoneTestKt")
+    systemProperty("rr.sessions", layout.buildDirectory.dir("realtest/sessions").get().asFile.absolutePath)
+}

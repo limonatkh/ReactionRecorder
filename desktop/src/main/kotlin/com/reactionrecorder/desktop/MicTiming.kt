@@ -176,15 +176,18 @@ object SoundAlign {
                 val o = JSONObject(mf.readText(Charsets.UTF_8)); val a = o.getJSONObject("audio")
                 if (a.has("fix")) continue
                 val missing = s.devices.values.any { !it.id.startsWith("pc-") && it.started && !it.uploaded }
+                // التسجيل القديم والجديد تأخيرهم مختلف: كل واحد بيتعلّم لحاله (القديم انقاس على 5 جلسات: 78–96)
                 if (repairOld(a)) { a.put("clockV", 2); write(mf, o) }
+                val old = a.has("t0raw")
+                val key = (if (old) "micLatOld_" else "micLat_") + m.id
                 val f = phones.mapNotNull { p -> measure(s, m, p)?.let { p to it } }.maxByOrNull { it.second.r }
                 if (f != null) {
                     shift(a, (f.second.ms * 1e6).toLong())
                     a.put("fix", JSONObject().put("ms", f.second.ms).put("r", f.second.r).put("n", f.second.windows).put("ref", f.first.id))
-                    Settings.put("micLat_${m.id}", f.second.ms.toInt())
+                    Settings.put(key, f.second.ms.toInt())
                     Hub.log("align ${m.name}: ${"%.1f".format(java.util.Locale.US, f.second.ms)}ms by sound with ${f.first.name} (r=${"%.2f".format(java.util.Locale.US, f.second.r)})")
                 } else if (!missing) {
-                    val ms = Settings.int("micLat_${m.id}", 0)
+                    val ms = Settings.int(key, if (old) -85 else 0)
                     shift(a, ms * 1_000_000L)
                     a.put("fix", JSONObject().put("ms", ms).put("r", 0).put("ref", ""))
                     Hub.log("align ${m.name}: no clear shared sound, used last known ${ms}ms")
