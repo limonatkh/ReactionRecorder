@@ -121,8 +121,8 @@ class HubTest {
         keys = Alerts.compute().map { it.key }
         assertTrue("fps-slow-dev" in keys, "ما طلع تنبيه ضياع الإطارات: $keys")
         Hub.stopSession()
-        val marks = org.json.JSONArray(java.io.File(SessionStore.dir(sid), "marks.json").readText())
-        assertEquals(2, marks.length()); assertEquals("star", marks.getJSONObject(0).getString("k"))
+        val marks = org.json.JSONArray(java.io.File(SessionStore.dir(sid), "markers.json").readText())
+        assertEquals(2, marks.length()); assertEquals("star", marks.getJSONObject(0).getString("k")); assertEquals("oops", marks.getJSONObject(1).getString("k"))
 
         // فحص سريع: بيسجّل 5 ثواني وبيوقف لحاله، والملفات بتوصل
         Thread.sleep(2500)

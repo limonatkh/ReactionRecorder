@@ -262,6 +262,7 @@ object Hub {
                 link.transfer = ""; link.transferPct = -1
                 log("files complete from ${link.name} for $sid")
                 changed()
+                exec.execute { SoundAlign.alignSession(sid) } // مايك الكمبيوتر بينضبط على صوت الجوال
             }
             "nosession" -> {
                 val sid = m.optString("session")
@@ -411,15 +412,15 @@ object Hub {
         return sid
     }
 
-    /** علامات ⭐ / ✖ وقت التسجيل: marks.json = [{e: وقت المدير ns, k: "star"|"x"}] */
+    /** علامات ⭐ / ✖ وقت التسجيل: markers.json = [{e: وقت المدير ns, k: "star"|"oops"}] — نفس الاسم والصيغة اللي بيقراها المونتاج بالجوال */
     @Volatile var marks = 0; private set
 
     fun mark(kind: String) {
         val sid = activeSession ?: return
         try {
-            val f = java.io.File(SessionStore.dir(sid), "marks.json")
+            val f = java.io.File(SessionStore.dir(sid), "markers.json")
             val a = if (f.exists()) org.json.JSONArray(f.readText()) else org.json.JSONArray()
-            a.put(JSONObject().put("e", System.nanoTime()).put("k", kind))
+            a.put(JSONObject().put("e", System.nanoTime()).put("k", if (kind == "x") "oops" else kind))
             f.writeText(a.toString())
             marks = a.length()
             log("mark $kind")
@@ -633,6 +634,17 @@ object Hub {
         return out
     }
 
+    /** جلسات قديمة: العلامات كانت بملف marks.json اللي المونتاج ما بيقراه */
+    fun oldMarks(sid: String) {
+        try {
+            val old = java.io.File(SessionStore.dir(sid), "marks.json"); val new = java.io.File(SessionStore.dir(sid), "markers.json")
+            if (!old.exists() || new.exists()) return
+            val a = org.json.JSONArray(old.readText())
+            for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optString("k") == "x") it.put("k", "oops") }
+            new.writeText(a.toString())
+        } catch (t: Throwable) { log("old marks $sid: $t") }
+    }
+
     /** يعرض الجلسة على جوال (لازم تطبيقه نسخة 3 أو أحدث). false إذا مش موصول أو قديم أو بيسجّل */
     fun offerTo(devId: String, sid: String): Boolean {
         val l = links[devId] ?: run { log("offer $sid: no link $devId"); return false }
@@ -642,6 +654,8 @@ object Hub {
             return false
         }
         val s = SessionStore.load(sid) ?: run { log("offer $sid: session not found"); return false }
+        oldMarks(sid)
+        SoundAlign.alignSession(sid)
         val files = try { sessionFiles(sid).filter { it.second.exists() } } catch (t: Throwable) { log("offer $sid: files: $t"); return false }
         offered[sid] = files.toMap()
         val arr = org.json.JSONArray()
