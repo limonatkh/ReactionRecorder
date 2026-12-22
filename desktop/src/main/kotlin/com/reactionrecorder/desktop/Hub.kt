@@ -436,16 +436,11 @@ object Hub {
         if (use.isEmpty() && mics.isEmpty()) return null
         val sid = (if (check) "c" else "p") + System.currentTimeMillis()
         val now = System.nanoTime()
+        // بطاقات الأشخاص: كل واحد كمرته ومايكه (اللي أجهزته مش موصولة ما بيدخل)
+        val plan = People.current()
         val people = org.json.JSONArray()
-        val usedMics = HashSet<String>()
-        for (l in use.filter { it.role == "both" }) {
-            val lm = mics.firstOrNull { it.cam == l.id }
-            if (lm != null) usedMics += lm.id
-            people.put(JSONObject().put("n", l.name).put("c", l.id).put("m", lm?.id ?: l.id))
-        }
-        for (l in use.filter { it.role != "both" }) people.put(JSONObject().put("n", l.name).put("c", "").put("m", l.id))
-        for (m in mics) if (m.id !in usedMics) people.put(JSONObject().put("n", m.name).put("c", "").put("m", m.id))
-        val extra = JSONObject().put("people", people).put("wides", org.json.JSONArray()).put("hubClock", "pc").put("madeBy", "desktop")
+        for (p in plan.real) people.put(JSONObject().put("n", p.name).put("c", p.useCam).put("m", p.useMic))
+        val extra = JSONObject().put("people", people).put("wides", org.json.JSONArray(plan.wides)).put("hubClock", "pc").put("madeBy", "desktop")
 
         SessionStore.create(sid)
         SessionStore.update(sid) { s ->

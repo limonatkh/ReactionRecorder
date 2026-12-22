@@ -15,12 +15,14 @@ import javax.sound.sampled.TargetDataLine
  * التسجيل WAV مونو 16 بت (44100 إذا متاح، زي الجوال) مع أوقات على ساعة الكمبيوتر (نفس ساعة المدير، فما بدها مزامنة).
  */
 object LocalMics {
+    fun idOf(key: String) = "pc-" + Integer.toHexString(key.hashCode())
+
     class Mic(val key: String, val mixerInfo: Mixer.Info) {
         /** معرّف ثابت للجلسة (حروف وأرقام بس) */
-        val id: String = "pc-" + Integer.toHexString(key.hashCode())
+        val id: String = idOf(key)
         @Volatile var name: String = key
         @Volatile var on = false
-        /** مربوط بأي كمرة (معرّف جهاز) — "" = لا شي */
+        /** الربط القديم بكمرة (هلأ ببطاقات الأشخاص: People) */
         @Volatile var cam = ""
         @Volatile var level = 0
         @Volatile var loudAt = System.currentTimeMillis()
@@ -95,7 +97,6 @@ object LocalMics {
     }
 
     fun rename(m: Mic, name: String) { m.name = name.take(40); persist() }
-    fun link(m: Mic, cam: String) { m.cam = cam; persist() }
 
     /** يفتح المايك (للمستوى الحي) أو يسكّره */
     @Synchronized
