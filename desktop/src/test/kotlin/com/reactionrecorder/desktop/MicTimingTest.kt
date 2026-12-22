@@ -115,12 +115,18 @@ class MicTimingTest {
     @Test
     fun realCopies() {
         if (System.getenv("RR_REAL") != "1") return
+        val real = SessionStore.list().filter { it.id in listOf("p1795670873551", "p1795724189441", "p1795764627571", "p1795755405299") }
         for (s in SessionStore.list().filter { it.id.startsWith("p1795") && it.wallMs in 1_795_600_000_000L..1_795_900_000_000L }) {
             val pc = s.devices.values.firstOrNull { it.id.startsWith("pc-") } ?: continue
             val f = File(SessionStore.devDir(s.id, pc.id), "meta.json")
             if (!f.exists()) continue
             SoundAlign.alignSession(s.id)
             println("REAL ${s.id} " + JSONObject(f.readText()).getJSONObject("audio").optJSONObject("fix"))
+        }
+        assertEquals(4, real.size)
+        for (s in real) {
+            val e = SoundAlign.measure(s, s.devices.values.first { it.id.startsWith("pc-") }, s.devices.values.first { !it.id.startsWith("pc-") })
+            assertTrue(e != null && abs(e.ms) < 3, "${s.id} ما انضبطت: ${e?.ms}")
         }
     }
 }
