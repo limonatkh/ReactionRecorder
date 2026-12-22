@@ -99,6 +99,7 @@ data class HubView(
     val session: String?, val elapsedMs: Long, val paused: Boolean, val mics: List<MicView>,
     val lastSession: String?, val got: List<GotView>, val bigId: String?,
     val alerts: List<Alert>, val marks: Int, val isCheck: Boolean,
+    val plan: People.Plan = People.Plan(emptyList(), emptyList()),
 )
 
 fun hubView(): HubView {
@@ -114,7 +115,7 @@ fun hubView(): HubView {
     return HubView(
         Hub.running, Hub.lastError, Hub.pin, Hub.port, Hub.previewIvMs, ips, Hub.qrText(), devs,
         System.currentTimeMillis() / 1000 * 1000, Hub.activeSession, Hub.elapsedMs() / 1000 * 1000, Hub.isPaused(), mics, last, got, Hub.bigId,
-        Alerts.compute(), Hub.marks, (Hub.activeSession ?: last)?.startsWith("c") == true,
+        Alerts.compute(), Hub.marks, (Hub.activeSession ?: last)?.startsWith("c") == true, People.current(),
     )
 }
 
@@ -208,6 +209,8 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
     Column(modifier.fillMaxHeight().padding(20.dp)) {
         SessionBar(v)
         if (v.alerts.isNotEmpty()) { Spacer(Modifier.height(8.dp)); AlertsBar(v.alerts) }
+        Spacer(Modifier.height(12.dp))
+        PeoplePanel(v.plan, v)
         Spacer(Modifier.height(12.dp))
         MicsPanel(v)
         Spacer(Modifier.height(12.dp))

@@ -34,6 +34,7 @@
 - Settings (PIN, hub id, preview interval) are stored in `%APPDATA%\ReactionRecorderDesktop\settings.json`, not in the repo.
 - Hand-off (stage 5): after all files arrive, "ابعت للجوال للمونتاج" sends the session to a connected phone (app ≥ 5.9.3, protocol v3 `take`/`fetch`); it lands in the phone's "My projects". Session folders already use the phone's layout; times stay on the PC clock (no conversion needed).
 - Testing a real phone: laptop Mobile Hotspot + wireless adb (`adb tcpip 5555` once over USB, then `adb connect <phone-ip>:5555`). Drive it with `adb shell input` / `uiautomator dump` (tap by text, not coordinates — the phone may be in landscape).
+- Person cards (`People.kt`): who has which camera and mic; written to `extra.people [{n,c,m}]` + `wides`, exactly what the phone editor reads. Unassigned cameras become a person by themselves; a loose mic gets a warning. The rules are pure functions (`plan`, `edited`, `added`) with tests; `PeopleTest` also renders and clicks the cards.
 - Phone quirk: when a phone switches mic → camera+mic, it doesn't start its camera for preview by itself; the hub resends `pv` after the `cfgs` role change.
 
 ## Product rules the owner set

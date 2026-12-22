@@ -178,7 +178,10 @@ class HubTest {
         Thread.sleep(2000)
         assertEquals(2, Hub.usableLinks().size)
 
+        // بطاقة شخص: كمرة rec-cam مع مايك جوال ثاني rec-mic
+        People.save(listOf(People.Person("ليث", "rec-cam", "rec-mic")), emptySet())
         val sid = Hub.startSession()
+        People.save(emptyList(), emptySet())
         assertNotNull(sid)
         Thread.sleep(1500)
         assertEquals(1, cam.starts); assertEquals(1, mic.starts)
@@ -197,7 +200,9 @@ class HubTest {
         assertTrue(s.ended && s.endElapsedNs > s.startElapsedNs, "الجلسة ما انقفلت صح")
         assertEquals("podcast", s.kind)
         val extra = org.json.JSONObject(s.extra)
-        assertEquals(2, extra.getJSONArray("people").length(), "توزيع الأشخاص غلط: ${s.extra}")
+        val ppl = extra.getJSONArray("people")
+        assertEquals(1, ppl.length(), "توزيع الأشخاص غلط: ${s.extra}")
+        ppl.getJSONObject(0).let { assertEquals("ليث|rec-cam|rec-mic", it.getString("n") + "|" + it.getString("c") + "|" + it.getString("m")) }
         for (id in listOf("rec-cam", "rec-mic")) {
             val dv = s.devices[id]!!
             assertTrue(dv.started && dv.stopped && dv.uploaded, "$id: started=${dv.started} stopped=${dv.stopped} uploaded=${dv.uploaded}")

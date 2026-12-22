@@ -46,6 +46,8 @@ fun SessionBar(v: HubView) {
                     color = TextDim, fontSize = 14.sp,
                 )
             }
+            // قبل ما تبلّش: مين ناقصه إشي (بتقدر تسجّل عادي)
+            for (t in v.plan.warnings) Text("⚠ $t", color = Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             if (v.lastSession != null && v.got.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Collected(v)
@@ -141,7 +143,7 @@ private fun openFolder(sid: String) {
 /** مايكات الكمبيوتر: تشغيل، اسم، مستوى حي، وربط بكمرة */
 @Composable
 fun MicsPanel(v: HubView) {
-    var open by remember { mutableStateOf(v.mics.any { it.on }) }
+    var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("مايكات الكمبيوتر", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -153,13 +155,12 @@ fun MicsPanel(v: HubView) {
         }
         if (!open) return@Column
         if (v.mics.isEmpty()) Text("ما لقيت ولا مايك موصول بالكمبيوتر.", color = TextDim, fontSize = 13.sp)
-        val cams = v.devices.filter { it.role == "both" }
-        for (m in v.mics) MicRow(m, cams, v.session != null)
+        for (m in v.mics) MicRow(m, v.plan.slots.firstOrNull { it.useMic == m.id && it.useCam.isNotEmpty() }?.name, v.session != null)
     }
 }
 
 @Composable
-private fun MicRow(m: MicView, cams: List<DevView>, recording: Boolean) {
+private fun MicRow(m: MicView, who: String?, recording: Boolean) {
     val mic = LocalMics.mics[m.key] ?: return
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Switch(checked = m.on, onCheckedChange = { c -> Thread { LocalMics.setOn(mic, c) }.start() }, enabled = !recording)
@@ -173,15 +174,7 @@ private fun MicRow(m: MicView, cams: List<DevView>, recording: Boolean) {
         Spacer(Modifier.width(10.dp))
         Box(Modifier.width(140.dp)) { if (m.on) LevelBar(m.level) else Text(m.error.ifBlank { "مطفي" }, color = if (m.error.isNotBlank()) Red else TextDim, fontSize = 12.sp) }
         Spacer(Modifier.width(10.dp))
-        var menu by remember { mutableStateOf(false) }
-        val camName = cams.firstOrNull { it.id == m.cam }?.name ?: if (m.cam.isNotEmpty()) "كمرة مش موصولة" else "مش مربوط"
-        Box {
-            OutlinedButton(onClick = { menu = true }, enabled = !recording, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("مربوط بـ: $camName", fontSize = 13.sp) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("مش مربوط (شخص لحاله)") }, onClick = { LocalMics.link(mic, ""); menu = false })
-                for (c in cams) DropdownMenuItem(text = { Text(c.name) }, onClick = { LocalMics.link(mic, c.id); menu = false })
-            }
-        }
+        if (m.on) Text(who?.let { "مايك $it" } ?: "مش مربوط بحدا", color = if (who != null) TextDim else Accent, fontSize = 13.sp)
         if (m.rec) { Spacer(Modifier.width(8.dp)); Text("● بيسجّل", color = Red, fontSize = 12.sp) }
     }
 }
