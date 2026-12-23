@@ -1,7 +1,7 @@
 package com.reactionrecorder.desktop
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,32 +139,32 @@ object People {
         l + plan.slots.filter { it.saved < 0 && it.cam.isNotEmpty() }.map { Person("", it.cam, "") } + Person("", "", "")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 /** بطاقات الأشخاص: لكل واحد اسمه، كمرته، مايكه، ومستوى صوته الحي */
 @Composable
 fun PeoplePanel(plan: People.Plan, v: HubView, onSave: (List<People.Person>, Set<String>) -> Unit = { l, w -> People.save(l, w) }, saved: List<People.Person> = People.saved, wides: Set<String> = People.wides) {
-    if (plan.slots.isEmpty() && plan.wides.isEmpty()) return
     val rec = v.session != null
-    var open by remember(rec) { mutableStateOf(!rec) }
     val cams = v.devices.filter { it.connected && it.role == "both" }
     val names = v.devices.associate { it.id to it.name } + v.mics.associate { it.id to it.name }
     val levels = v.devices.associate { it.id to it.level } + v.mics.associate { it.id to it.level }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("الأشخاص", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
             val w = plan.warnings.size
-            Text(
+            if (plan.slots.isNotEmpty()) Text(
                 if (w > 0) "⚠ $w بدهم انتباه" else "✓ كل واحد إله مايكه",
                 color = if (w > 0) Accent else Green, fontSize = 13.sp,
             )
             Spacer(Modifier.weight(1f))
-            if (open && !rec) {
+            if (!rec) {
                 WideMenu(cams, wides) { onSave(saved, it) }
                 TextButton(onClick = { onSave(People.added(saved, plan), wides) }) { Text("+ شخص", fontSize = 13.sp) }
             }
-            TextButton(onClick = { open = !open }) { Text(if (open) "خبّي" else "ورجيني", fontSize = 13.sp) }
         }
-        if (open) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (plan.slots.isEmpty()) Text("لما توصّل جوال أو تفتح مايك، كل واحد بيطلعله بطاقة هون: مين كمرته ومين مايكه.", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp))
+        if (rec) Text("وقت التسجيل ما بيتغيّر الربط. بتقدر تغيّره بعدين من المونتاج.", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+        FlowRow(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val seen = HashMap<String, Int>()
             for (s in plan.slots) key("${s.cam}/${s.mic}".let { k -> val n = seen.merge(k, 1, Int::plus); "$k#$n" }) {
                 PersonCard(s, cams.map { it.id to it.name }, v.devices.filter { it.connected }.map { it.id to it.name } + v.mics.filter { it.on }.map { it.id to it.name },
@@ -225,7 +225,7 @@ private fun Pick(label: String, cur: String, none: String, opts: List<Pair<Strin
         Box(Modifier.weight(1f)) {
             TextButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.height(30.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text(
-                    (show ?: if (cur.isEmpty()) none else names[cur] ?: "جهاز مش موصول") + (if (off) " (مش موصول)" else "") + " ▾",
+                    (show ?: if (cur.isEmpty()) none else names[cur] ?: "مش موصول") + (if (off && names[cur] != null) " (مش موصول)" else "") + " ▾",
                     fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

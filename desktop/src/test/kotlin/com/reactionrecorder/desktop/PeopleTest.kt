@@ -124,5 +124,29 @@ class PeopleTest {
         assertEquals(listOf(Person("", "c1", "m1")), saved)
     }
 
+    /** الشاشة كلها بمقاس اللابتوب الصغير (1366×768): build/ui/screen-*.png */
+    @Test
+    fun wholeScreenOnASmallLaptop() {
+        val img = androidx.compose.ui.graphics.ImageBitmap(320, 180).also { b ->
+            androidx.compose.ui.graphics.Canvas(b).drawRect(0f, 0f, 320f, 180f, androidx.compose.ui.graphics.Paint().apply { color = androidx.compose.ui.graphics.Color(0xFF3A6EA5) })
+        }
+        val views = listOf(dev("c1", "عماد", "both", 9000).copy(frame = img), dev("c2", "ليث", "both", 4000).copy(frame = img), dev("m1", "جوال مايك", "mic", 12000))
+        val v = HubView(true, "", "1234", 47600, 3000, emptyList(), "RRSAT2|1.1.1.1:1|1|1234|x|y", views, 0, null, 0, false, emptyList(), null, emptyList(), null, emptyList(), 0, false, People.plan(emptyList(), emptySet(), listOf(cam1, cam2, phoneMic)))
+        val was = UiPrefs.pair.value
+        try {
+            for ((tab, pair) in listOf("dev" to false, "dev" to true, "ppl" to false)) {
+                UiPrefs.tab.value = tab; UiPrefs.pair.value = pair
+                val scene = ImageComposeScene(1350, 690) {
+                    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { MainScreen(v) }
+                    }
+                }
+                var i = scene.render(0); for (k in 1..10) i = scene.render(k * 40_000_000L)
+                File("build/ui").mkdirs(); val f = File("build/ui/screen-$tab-$pair.png"); f.writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes); scene.close()
+                assertTrue(f.length() > 8000)
+            }
+        } finally { UiPrefs.tab.value = "dev"; UiPrefs.pair.value = was }
+    }
+
     private companion object { const val CARD_MIC_X = 830f; const val CARD_MIC_Y = 150f; const val MENU_X = 830f; const val MENU_Y = 293f }
 }

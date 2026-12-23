@@ -112,7 +112,7 @@ object SoundAlign {
             val mx = u.map { (it.m - mr).toDouble() }.average(); val my = u.map { it.theta.toDouble() }.average()
             val xx = u.sumOf { val d = (it.m - mr) - mx; d * d }
             val b = if (u.size >= 3 && xx > 1e18) (u.sumOf { ((it.m - mr) - mx) * (it.theta - my) } / xx).coerceIn(-1e-3, 1e-3) else 0.0
-            slope = b; th = my - b * mx
+            slope = b; th = my - b * mx - dv.nudgeMs * 1e6 // nudge موجب = الجهاز بيتأخر (نفس الجوال)
         }
 
         fun nAt(ns: Long): Double = f0 + (ns + th + slope * (ns - mr) - t0) * eff / 1e9
@@ -164,8 +164,35 @@ object SoundAlign {
         return true
     }
 
-    /** للعرض بغرفة التحكم: لكل جلسة، كيف انضبط مايك الكمبيوتر */
-    val notes = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, String>>()
+    /** نتيجة فحص المزامنة لجهاز: ok = مؤكد بالصوت */
+    data class Note(val ok: Boolean, val text: String)
+    /** للعرض بغرفة التحكم: نتيجة كل جلسة انفحصت من لما البرنامج فتح */
+    val notes = java.util.concurrent.ConcurrentHashMap<String, List<Note>>()
+
+    /** أقل فرق بين جوالين بنصلّحه: أقل من هيك دقة القياس وبُعد الناس عن المايكات (كل متر = 3 ميلي) */
+    private const val PHONE_MIN = 12.0
+
+    /**
+     * الجوالات مع بعض: ساعاتهم انقاست بالشبكة، وهون بنتأكد بالصوت. المرجع = أحسن ساعة (أقل تأخير شبكة).
+     * اللي طلع فرقه واضح بينتحرك كامل (صوت وصورة) بـ nudgeMs. النتيجة بـ sync.json (مرة وحدة لكل جلسة).
+     */
+    private fun alignPhones(sid: String, phones: List<DevInfo>): List<Note> {
+        val f = File(SessionStore.dir(sid), "sync.json")
+        if (phones.size < 2 || f.exists()) return emptyList()
+        val ref = phones.minByOrNull { p -> p.samples.map { it.rtt }.sorted().let { it[it.size / 2] } } ?: return emptyList()
+        val out = JSONObject().put("ref", ref.id); val notes = ArrayList<Note>()
+        for (p in phones) if (p !== ref) {
+            val m = measure(SessionStore.load(sid) ?: return notes, p, ref)
+            if (m == null) { notes += Note(false, "⚠ ${p.name} و${ref.name}: ما سمعوا نفس الحكي، فالمزامنة حسب الساعة بس"); continue }
+            val move = if (abs(m.ms) >= PHONE_MIN && p.nudgeMs == 0) Math.round(m.ms).toInt() else 0
+            if (move != 0) SessionStore.update(sid) { s -> s.devices[p.id]?.nudgeMs = move }
+            out.put(p.id, JSONObject().put("ms", m.ms).put("r", m.r).put("n", m.windows).put("moved", move))
+            notes += Note(true, "✓ ${p.name} مع ${ref.name}: " + if (move != 0) "كان في فرق ${abs(move)} ميلي وانضبط" else "مضبوطين (فرق ${abs(Math.round(m.ms))} ميلي)")
+            Hub.log("sync ${p.name}/${ref.name}: ${m.ms}ms r=${m.r} moved=$move")
+        }
+        write(f, out)
+        return notes
+    }
 
     private fun shift(audio: JSONObject, ns: Long) {
         for (k in listOf("t0", "t1", "fallbackStart")) audio.put(k, audio.getLong(k) + ns)
@@ -179,13 +206,16 @@ object SoundAlign {
     fun alignSession(sid: String) {
         val s = SessionStore.load(sid) ?: return
         if (!s.ended) return
-        val phones = s.devices.values.filter { !it.id.startsWith("pc-") && it.uploaded && it.samples.isNotEmpty() && File(SessionStore.devDir(sid, it.id), "audio.wav").exists() }
+        // بنستنى كل الجوالات: المرجع لازم يكون ثابت قبل ما نضبط عليه
+        if (s.devices.values.any { !it.id.startsWith("pc-") && it.started && !it.uploaded }) return
+        fun phonesOf(x: SessionInfo) = x.devices.values.filter { !it.id.startsWith("pc-") && it.uploaded && it.samples.isNotEmpty() && File(SessionStore.devDir(sid, it.id), "audio.wav").exists() }
+        val res = ArrayList(try { alignPhones(sid, phonesOf(s)) } catch (t: Throwable) { Hub.log("sync $sid: $t"); emptyList() })
+        val phones = phonesOf(SessionStore.load(sid) ?: s) // بعد التحريك
         for (m in s.devices.values.filter { it.id.startsWith("pc-") && it.started }) {
             val mf = File(SessionStore.devDir(sid, m.id), "meta.json")
             try {
                 val o = JSONObject(mf.readText(Charsets.UTF_8)); val a = o.getJSONObject("audio")
                 if (a.has("fix")) continue
-                val missing = s.devices.values.any { !it.id.startsWith("pc-") && it.started && !it.uploaded }
                 // التسجيل القديم والجديد تأخيرهم مختلف: كل واحد بيتعلّم لحاله (القديم انقاس على 5 جلسات: 78–96)
                 if (repairOld(a)) { a.put("clockV", 2); write(mf, o) }
                 val old = a.has("t0raw")
@@ -195,18 +225,19 @@ object SoundAlign {
                     shift(a, (f.second.ms * 1e6).toLong())
                     a.put("fix", JSONObject().put("ms", f.second.ms).put("r", f.second.r).put("n", f.second.windows).put("ref", f.first.id))
                     Settings.put(key, f.second.ms.toInt())
-                    notes[sid] = true to "✓ صوت ${m.name} انضبط على صوت ${f.first.name}"
+                    res += Note(true, "✓ ${m.name} انضبط على صوت ${f.first.name}")
                     Hub.log("align ${m.name}: ${"%.1f".format(java.util.Locale.US, f.second.ms)}ms by sound with ${f.first.name} (r=${"%.2f".format(java.util.Locale.US, f.second.r)})")
-                } else if (!missing) {
+                } else {
                     val ms = Settings.int(key, if (old) -85 else -45)
-                    notes[sid] = false to "⚠ ${m.name}: صوته واطي أو ما سمع نفس الحكي، فالمزامنة تقديرية. قرّبه أو علّي صوته بويندوز."
+                    res += Note(false, "⚠ ${m.name}: صوته واطي أو ما سمع نفس الحكي، فالمزامنة تقديرية. قرّبه أو علّي صوته بويندوز.")
                     shift(a, ms * 1_000_000L)
                     a.put("fix", JSONObject().put("ms", ms).put("r", 0).put("ref", ""))
                     Hub.log("align ${m.name}: no clear shared sound, used last known ${ms}ms")
-                } else continue
+                }
                 write(mf, o)
             } catch (t: Throwable) { Hub.log("align ${m.name}: $t") }
         }
+        if (res.isNotEmpty()) notes[sid] = res
     }
 
     private fun write(f: File, o: JSONObject) {

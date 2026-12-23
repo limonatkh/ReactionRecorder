@@ -130,9 +130,16 @@ fun App() {
             view = withContext(Dispatchers.IO) { hubView() }
         }
     }
+    MainScreen(view)
+}
+
+/** الشاشة كلها من نسخة حالة وحدة (بترسم كمان بالاختبارات) */
+@Composable
+internal fun MainScreen(v: HubView) {
     Row(Modifier.fillMaxSize().background(Bg)) {
-        PairPanel(view)
-        DeviceGrid(view, Modifier.weight(1f))
+        // لوحة الربط بتنخبى عشان المعاينات تاخذ مساحة؛ إذا ولا جهاز موصول بتبين دايمًا
+        if (UiPrefs.pair.value || v.devices.none { it.connected }) PairPanel(v)
+        DeviceGrid(v, Modifier.weight(1f))
     }
 }
 
@@ -206,20 +213,21 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
     val cams = all.count { it.connected && it.role == "both" }
     val pcMics = v.mics.count { it.on }
     val mics = on + pcMics // كل جهاز موصول فيه مايك + مايكات الكمبيوتر المفتوحة
-    Column(modifier.fillMaxHeight().padding(20.dp)) {
+    Column(modifier.fillMaxHeight().padding(horizontal = 16.dp, vertical = 12.dp)) {
         SessionBar(v)
         if (v.alerts.isNotEmpty()) { Spacer(Modifier.height(8.dp)); AlertsBar(v.alerts) }
-        Spacer(Modifier.height(12.dp))
-        PeoplePanel(v.plan, v)
-        Spacer(Modifier.height(12.dp))
-        MicsPanel(v)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        // تبويب واحد بالمرة، وكل واحد بياخذ كل المساحة اللي تحت
+        val tab = UiPrefs.tab.value
+        val warn = v.plan.warnings.size
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("الأجهزة", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(16.dp))
-            Text("موصول: $on    كمرات: $cams    مايكات: $mics", color = TextDim, fontSize = 15.sp)
+            Tab("الأجهزة ($on)", tab == "dev") { UiPrefs.tab.value = "dev" }
+            Tab("الأشخاص" + if (warn > 0) " ⚠ $warn" else "", tab == "ppl", warn > 0) { UiPrefs.tab.value = "ppl" }
+            Tab("مايكات الكمبيوتر ($pcMics)", tab == "mic") { UiPrefs.tab.value = "mic" }
+            Tab("كل الجلسات", tab == "ses") { UiPrefs.tab.value = "ses" }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { UiPrefs.sessions.value = !UiPrefs.sessions.value }) { Text(if (UiPrefs.sessions.value) "◀ رجوع للأجهزة" else "📁 كل الجلسات", fontSize = 14.sp) }
+            Text("كمرات: $cams   مايكات: $mics", color = TextDim, fontSize = 13.sp)
+            if (on > 0) TextButton(onClick = { UiPrefs.showPair(!UiPrefs.pair.value) }) { Text(if (UiPrefs.pair.value) "خبّي الباركود" else "اربط جوال", fontSize = 13.sp) }
         }
         if (on > 10) {
             Text(
@@ -227,10 +235,14 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
                 color = Accent, fontSize = 13.sp,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         val big = v.bigId?.let { id -> all.firstOrNull { it.id == id } }
-        if (UiPrefs.sessions.value) {
+        if (tab == "ses") {
             SessionsPanel(v.devices)
+        } else if (tab == "ppl") {
+            PeoplePanel(v.plan, v)
+        } else if (tab == "mic") {
+            MicsPanel(v)
         } else if (big != null) {
             // المكبّر بياخذ مكان الشبكة كلها (مش مربع فوق مربع)
             BigView(big, v.now)
@@ -251,12 +263,20 @@ private fun DeviceGrid(v: HubView, modifier: Modifier) {
 }
 
 @Composable
+private fun Tab(text: String, on: Boolean, warn: Boolean = false, click: () -> Unit) {
+    TextButton(
+        onClick = click, shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(end = 4.dp).height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.textButtonColors(containerColor = if (on) Card else Color.Transparent, contentColor = if (warn) Accent else if (on) TextMain else TextDim),
+    ) { Text(text, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
+}
+
+@Composable
 private fun DeviceCard(l: DevView, now: Long, ivMs: Int) {
 
     Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Card).padding(10.dp)) {
         // المعاينة: بتملى الخانة كاملة (بدون أي مربع جوا مربع)
         Box(
-            Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black),
+            Modifier.fillMaxWidth().height(if (l.role == "both") 200.dp else 56.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             val f = l.frame
