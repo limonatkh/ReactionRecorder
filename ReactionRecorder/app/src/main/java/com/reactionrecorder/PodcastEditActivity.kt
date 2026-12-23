@@ -443,6 +443,8 @@ class PodcastEditActivity : BaseActivity() {
         val ir = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(6), 0) }
         info = txt(tx("اضغط على لحظة بالخط الزمني", "Tap a moment on the timeline"), 10.5f, UiKit.SUB).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         ir.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        reviewBtn = btn("", true) { quickReview() }.apply { visibility = View.GONE; minHeight = dp(36); minimumHeight = dp(36) }
+        ir.addView(reviewBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         ir.addView(UiKit.iconButton(this, "M5 12h14", tx("صغّر الخط الزمني", "Zoom timeline out"), UiKit.SUB, null) { tl.pxPerSec = tl.pxPerSec / 1.6f }, LinearLayout.LayoutParams(dp(40), dp(40)))
         ir.addView(UiKit.iconButton(this, Ic.PLUS, tx("كبّر الخط الزمني", "Zoom timeline in"), UiKit.SUB, null) { tl.pxPerSec = tl.pxPerSec * 1.6f }, LinearLayout.LayoutParams(dp(40), dp(40)))
         editTop.addView(ir)
@@ -528,6 +530,10 @@ class PodcastEditActivity : BaseActivity() {
             for ((l, c) in PodExplain.inEdit(this, dd, pp)) col.addView(UiKit.text(this, l, 14.5f, c).apply { setPadding(0, dp(3), 0, dp(3)) })
             col.addView(UiKit.text(this, tx("الإخراج: ", "Output: ") + (if (pp.st.orient == "v") "9:16" else if (pp.st.orient == "h") "16:9" else "16:9 + 9:16") + " · ${pp.st.height}p · " + summary(), 14.5f, UiKit.TEXT, true).apply { setPadding(0, dp(10), 0, 0) })
             col.addView(UiKit.text(this, tx("التصدير بيعمل ملف جديد؛ التسجيل الأصلي والمشروع ما بيتغيروا.", "Export makes a new file; the original recording and the project don't change."), 13.5f, UiKit.SUB))
+            if (reviewBtn.visibility == View.VISIBLE) {
+                val rb = UiKit.chip(this, tx("في لحظات ما راجعتها — راجعهم أول", "Some moments aren't reviewed — review them first")) { dlg.dismiss(); quickReview() }
+                col.addView(rb, UiKit.full(this, rb, 10, 50))
+            }
             val b = UiKit.primary(this, tx("صدّر الفيديو", "Export the video")) { dlg.dismiss(); startJob(PodcastExportService.ACTION_EXPORT) }
             col.addView(b, UiKit.full(this, b, 14))
         }
@@ -554,10 +560,28 @@ class PodcastEditActivity : BaseActivity() {
                 busy = false
                 if (dd.inputsChanged) toast(tx("وصلت ملفات جديدة — انعمل المونتاج من جديد (المثبّت 🔒 ما تغيّر)", "New files arrived — the edit was rebuilt (locked 🔒 parts kept)"))
                 bar.progress = 100
+                fitTimeline()
                 refreshAll()
             }
         }.start()
     }
+
+    /** التسجيل القصير بيعبّي عرض الشاشة (قبل كان بيطلع صغير بالزاوية)؛ الطويل بيضل بحجمه وبتسحبه */
+    private fun fitTimeline() {
+        val pp = p ?: return; val dd = d ?: return
+        val sec = pp.end(dd.duration) - pp.a
+        val w = ((tl.parent as? View)?.width ?: 0) - dp(24)
+        if (w > 0 && sec > 0 && sec * tl.pxPerSec < w) tl.pxPerSec = (w / sec).toFloat()
+    }
+
+    /** المراجعة السريعة: بس اللحظات اللي بدها رأيك (PodReview) */
+    private fun quickReview() {
+        val dd = d ?: return
+        if (p == null || computing) return
+        QuickReview(this, sid, dd, { p }, { f -> edit(f) }, { doUndo() }, { dev, t -> frameOf(dev, t) }, { reviewSounds() }, { refreshAll() }).start()
+    }
+
+    private lateinit var reviewBtn: Button
 
     // ───────── تعديل مع تراجع وحفظ تلقائي ─────────
 
@@ -620,6 +644,9 @@ class PodcastEditActivity : BaseActivity() {
         undoIcon?.alpha = if (undo.canUndo()) 1f else 0.35f; redoIcon?.alpha = if (undo.canRedo()) 1f else 0.35f
         undoIcon?.isEnabled = undo.canUndo(); redoIcon?.isEnabled = undo.canRedo()
         status.text = summary()
+        val left = try { QuickReview.pending(this, sid, dd, pp).size + (if (QuickReview.gaps(dd, pp).isNotEmpty()) 1 else 0) } catch (_: Throwable) { 0 }
+        reviewBtn.visibility = if (left > 0) View.VISIBLE else View.GONE
+        reviewBtn.text = tx("راجع ($left)", "Review ($left)")
         titleTv.text = if (isReel) tx("ريل: ", "Reel: ") + pp.title else tx("الحلقة الكاملة", "Full episode")
         badgeQ.text = "${pp.st.height}P"
         badgeO.text = if (pp.st.orient == "v") "9:16" else if (pp.st.orient == "h") "16:9" else "16:9 + 9:16"
@@ -1007,11 +1034,13 @@ class PodcastEditActivity : BaseActivity() {
                 val vm = JSONObject(File(dir, "meta.json").readText()).optJSONObject("video")
                 val dv = dd.s.devices[dev]
                 if (vm == null || dv == null) null else {
-                    val ms = Finalizer.SatVideoTime(dd.s, dv, vm.optLong("startBoot")).fileMs((t * 1e9).toLong())
+                    // قبل «first» الكاميرا كانت لسا بتفتح (أسود): بناخد أول صورة حقيقية
+                    val first = vm.optLong("first").let { if (it > 0) (it - vm.optLong("startBoot")) / 1e6 + 200 else 0.0 }
+                    val ms = max(first, Finalizer.SatVideoTime(dd.s, dv, vm.optLong("startBoot")).fileMs((t * 1e9).toLong()))
                     val r = MediaMetadataRetriever()
                     try {
                         r.setDataSource(File(dir, "video.mp4").absolutePath)
-                        r.getScaledFrameAtTime((ms * 1000).toLong().coerceAtLeast(0L), MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 640)
+                        r.getScaledFrameAtTime((ms * 1000).toLong().coerceAtLeast(0L), if (ms < first + 2500) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 640)
                     } finally { r.release() }
                 }
             } catch (_: Throwable) { null }

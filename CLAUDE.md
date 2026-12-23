@@ -38,6 +38,10 @@
 - Person cards (`People.kt`): who has which camera and mic; written to `extra.people [{n,c,m}]` + `wides`, exactly what the phone editor reads. Unassigned cameras become a person by themselves; a loose mic gets a warning. The rules are pure functions (`plan`, `edited`, `added`) with tests; `PeopleTest` also renders and clicks the cards.
 - Phone quirk: when a phone switches mic → camera+mic, it doesn't start its camera for preview by itself; the hub resends `pv` after the `cfgs` role change.
 
+## Phone editor
+- Quick review (`PodReview.kt` = which moments and what an answer does, pure and tested; `QuickReview.kt` = the sheet): ✖ marks → cut, ⭐ marks → reel, someone talking off-screen or together → who shows, plus long silences and unsure sounds. Answers are saved per project in the session's `review.json`.
+- Cameras open 1–2 s after a session starts, so the video begins black: `Data.vFirst` cuts it in podcasts and vlogs, and frame grabs skip it (`meta.video.first`).
+
 ## Product rules the owner set
 - **No floating boxes** (picture-in-picture) in podcast or vlog, in templates or anywhere. Reaction and explainer modes are different and keep theirs.
 - Split screen follows the "flip method" (doc: https://claude.ai/artifact/YKLWx9F1ERtNbEvz3Txhrm + `SplitLayout` in `PodLayout.kt`): each person gets the biggest box in the safe range 3:4–4:3 so the crop never ruins them; leftover space is background; side-by-side in landscape becomes stacked in portrait; person 1 is first in reading order (right, top) and positions never change when the speaker changes; optional "main person bigger" (`PodTemplate.multiMain`).

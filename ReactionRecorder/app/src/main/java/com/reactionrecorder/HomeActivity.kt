@@ -358,13 +358,15 @@ class HomeActivity : BaseActivity() {
 
     /** صورة مصغّرة من فيديو أول جهاز (تُحفظ بجانب الجلسة) */
     private fun loadThumb(s: SessionInfo): Bitmap? {
-        val f = File(SessionStore.dir(this, s.id), "thumb.jpg")
+        val f = File(SessionStore.dir(this, s.id), "thumb2.jpg") // thumb.jpg القديمة كانت أوقات سودا
         if (f.exists()) return try { BitmapFactory.decodeFile(f.absolutePath) } catch (_: Throwable) { null }
         val v = s.devices.keys.map { File(SessionStore.devDir(this, s.id, it), "video.mp4") }.firstOrNull { it.exists() && it.length() > 0 } ?: return null
         return try {
             val r = android.media.MediaMetadataRetriever()
             r.setDataSource(v.absolutePath)
-            val b = r.getFrameAtTime(2_000_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            // أول ثانيتين الكاميرا لسا بتفتح (أسود)
+            val dur = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val b = r.getFrameAtTime(if (dur > 7000) 5_000_000L else dur * 700L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             r.release()
             if (b == null) null else {
                 val sc = 240f / maxOf(b.width, b.height)

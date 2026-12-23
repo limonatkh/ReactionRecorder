@@ -20,7 +20,7 @@ object PodStudio {
         var live: List<Pair<Double, Int>> = emptyList()
         /** فترات الإيقاف المؤقت وقت تصوير الفلوق (ثوانٍ بزمن الجلسة) */
         var pauses: List<Pair<Double, Double>> = emptyList()
-        /** الفلوق: أول ثانية فيها صورة من كاميرتك (قبلها الكاميرا كانت لسا بتفتح = أسود) */
+        /** أول ثانية فيها صورة (قبلها الكاميرا كانت لسا بتفتح = أسود). بالبودكاست: لما كل الكاميرات تكون فتحت */
         var vFirst = 0.0
         /** وصلت ملفات جديدة منذ آخر فتح → أُعيد التحليل والمونتاج (غير المثبّت) */
         var inputsChanged = false
@@ -140,7 +140,7 @@ object PodStudio {
         // تعديلاتك على الأصوات القصيرة (اعرضه/تجاهله، فترات "بعيد عنه"، الضحك) والتفريغ
         try { PodVoice.apply(ctx, ss, an, trn) } catch (_: Throwable) {}
         val d = Data(ss, setup, an, trn, PodAI.loadSemantic(ctx, sid), ProjectStore.markers(ctx, ss)).also {
-            it.camsPortrait = portraitCams(ctx, ss); it.live = PodRec.liveList(ctx, ss); it.pauses = PodRec.pauseList(ctx, ss); if (setup.vlog) it.vFirst = videoFirstSec(ctx, ss, setup.people.firstOrNull()?.camDev ?: ""); it.absent = absentOf(ctx, ss, setup); it.missing = missingOf(ctx, ss, setup)
+            it.camsPortrait = portraitCams(ctx, ss); it.live = PodRec.liveList(ctx, ss); it.pauses = PodRec.pauseList(ctx, ss); it.vFirst = if (setup.vlog) videoFirstSec(ctx, ss, setup.people.firstOrNull()?.camDev ?: "") else setup.people.map { x -> videoFirstSec(ctx, ss, x.camDev) }.filter { x -> x < 6 }.maxOrNull() ?: 0.0; it.absent = absentOf(ctx, ss, setup); it.missing = missingOf(ctx, ss, setup)
             it.camLand = setup.people.indices.filter { i -> camLandscape(ctx, ss, setup, i) }.toSet()
             it.crowd = crowdOf(ctx, ss, setup)
         }
@@ -272,13 +272,13 @@ object PodStudio {
     /** إعدادات الفلوق الافتراضية لمشروع جديد */
     private fun vlogDefaults(d: Data, p: PodProject) {
         cutPauses(d, p)
+        // أول ثواني قبل ما تفتح الكاميرا (أسود): بتنقص من البداية تلقائيًا
+        if (d.vFirst > 0.25 && p.cuts.none { it.kind == PCut.PAUSE && it.a <= 0.01 })
+            p.cuts.add(0, PCut(0.0, d.vFirst + 0.1, PCut.PAUSE, true))
         if (!d.setup.vlog) return
         p.st.glow = d.setup.glow
         // المونتاج الطبيعي: تلقائي على اللي بيحكي؛ إلا إذا اخترت كاميرات بإيدك وقت التصوير
         p.st.liveSwitch = d.live.isNotEmpty()
-        // أول ثواني قبل ما تفتح الكاميرا (أسود): بتنقص من البداية تلقائيًا
-        if (d.vFirst > 0.25 && p.cuts.none { it.kind == PCut.PAUSE && it.a <= 0.01 })
-            p.cuts.add(PCut(0.0, d.vFirst + 0.1, PCut.PAUSE, true))
         p.cuts.sortBy { it.a }
     }
 
@@ -360,10 +360,10 @@ object PodStudio {
     @Volatile var defaultFlipFill = "freeze"
 
     /** الأجزاء الباقية من المشروع بعد كل الحذف (الصمت، الفراغات، الجمل المحذوفة) */
-    fun keepSegs(d: Data, p: PodProject): List<DoubleArray> {
-        val cuts = if (p.kind == PodProject.REEL && p.st.silence == "off") p.cuts.filter { it.kind != PCut.SILENCE } else p.cuts
-        return PodEngine.keepSegments(p.a, p.end(d.duration), cuts)
-    }
+    fun keepSegs(d: Data, p: PodProject): List<DoubleArray> = PodEngine.keepSegments(p.a, p.end(d.duration), liveCuts(p))
+
+    /** المقاطع المحذوفة فعلًا (قص الصمت المطفي ما بينحسب) */
+    fun liveCuts(p: PodProject): List<PCut> = if (p.kind == PodProject.REEL && p.st.silence == "off") p.cuts.filter { it.kind != PCut.SILENCE } else p.cuts
 
     /** نفس قرارات التصدير؛ المعاينة: 20 ثانية من زمن الجلسة from (بعد القص) وبدقة خفيفة */
     /**
