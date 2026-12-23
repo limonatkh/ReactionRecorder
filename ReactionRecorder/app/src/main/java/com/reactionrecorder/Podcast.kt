@@ -130,7 +130,7 @@ class PodSetup {
     var thrDb = 12f
     var domDb = 6f
     /** تخفيض المايكات الساكتة (0..1) وتوحيد مستوى الأصوات */
-    var duck = 0.35f
+    var duck = DUCK
     var level = true
     /** موضع القص الأفقي/العمودي لكل كاميرا (-1..1) عند ملء إطار بنسبة مختلفة — المفتاح p0..p3 أو w0.. */
     val panX = HashMap<String, Float>()
@@ -182,6 +182,9 @@ class PodSetup {
     }
 
     companion object {
+        /** مستوى المايك الساكت وغيره بيحكي (≈ −16 dB): أعلى من هيك بيرجع صوت المتكلم من مايك غيره كصدى */
+        const val DUCK = 0.15f
+
         fun fromJson(o: JSONObject?): PodSetup {
             val s = PodSetup()
             if (o == null) return s
@@ -203,7 +206,8 @@ class PodSetup {
             s.height = o.optInt("h", 720)
             s.thrDb = o.optDouble("thr", 12.0).toFloat()
             s.domDb = o.optDouble("dom", 6.0).toFloat()
-            s.duck = o.optDouble("duck", 0.35).toFloat()
+            // 0.35 = الافتراضي القديم (ما كان إله زر): كان بيترك صدى
+            s.duck = o.optDouble("duck", DUCK.toDouble()).toFloat().let { if (kotlin.math.abs(it - 0.35f) < 0.001f) DUCK else it }
             s.level = o.optBoolean("lvl", true)
             s.cutSilence = o.optBoolean("cutSil", false)
             s.silenceGap = o.optDouble("gap", 0.35).toFloat()

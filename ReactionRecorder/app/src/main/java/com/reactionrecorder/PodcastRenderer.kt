@@ -1761,6 +1761,7 @@ class PodcastRenderer(
 
     private class Mic(val src: PodAudioSrc, val people: List<Int>, var gain: Float) {
         var env = 1f
+        var want = 1f
         // مرشّح تمرير عالٍ 80Hz (يزيل الطنين والهدير المنخفض) — حالته مستمرة بين الكتل
         var x1 = 0f; var x2 = 0f; var y1 = 0f; var y2 = 0f
     }
@@ -1831,11 +1832,14 @@ class PodcastRenderer(
                 // غلاف التخفيض: 1 إذا صاحب المايك يتكلم أو لا أحد يتكلم، وإلا قيمة التخفيض
                 for (j in 0..nb) {
                     val tSec = t0 + min(j * sub, cnt).toDouble() / rate
-                    var target = 1f
+                    var target = mic.want
                     if (an != null && setup.duck < 0.999f) {
                         val f = (tSec / an.frameSec).toInt()
                         if (f in 0 until an.frames) {
-                            target = PodcastAnalyzer.micLevel(mic.people, audible, { an.active.getOrNull(it)?.get(f) == true }, setup.duck)
+                            // بننظر 100ms لقدام: المايك بينفتح قبل أول حرف
+                            val f2 = min(f + 2, an.frames - 1)
+                            target = PodcastAnalyzer.micLevel(mic.people, audible, { p -> an.active.getOrNull(p)?.let { it[f] || it[f2] } == true }, setup.duck, mic.want)
+                            mic.want = target
                         }
                     }
                     if (j > 0) mic.env += (target - mic.env) * (if (target > mic.env) attack else release)

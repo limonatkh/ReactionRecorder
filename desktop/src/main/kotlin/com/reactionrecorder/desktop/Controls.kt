@@ -42,8 +42,11 @@ object UiPrefs {
     val open = mutableStateMapOf<String, Boolean>()
     /** آخر لمسة فوكس: (x, y, وقت) */
     val tap = mutableStateMapOf<String, Triple<Float, Float, Long>>()
-    /** شاشة «كل الجلسات» مفتوحة بدل شبكة الأجهزة */
-    val sessions = mutableStateOf(System.getenv("RR_SHOW_SESSIONS") == "1") // للتجربة: بيفتح عليها من الأول
+    /** التبويب المفتوح: dev الأجهزة / ppl الأشخاص / mic مايكات الكمبيوتر / ses كل الجلسات */
+    val tab = mutableStateOf(System.getenv("RR_TAB") ?: "dev")
+    /** لوحة الربط (الباركود) ظاهرة؟ محفوظة */
+    val pair = mutableStateOf(Settings.str("showPair") != "false")
+    fun showPair(on: Boolean) { pair.value = on; Settings.put("showPair", on.toString()) }
     /** مكان أزرار القفل فوق الدائرة: الكبسة عليها ما لازم تنقل الفوكس */
     val btnRect = mutableMapOf<String, androidx.compose.ui.geometry.Rect>()
 }

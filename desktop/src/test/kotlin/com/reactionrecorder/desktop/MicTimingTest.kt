@@ -91,6 +91,27 @@ class MicTimingTest {
         assertEquals(-110.0, fx.getDouble("ms"), 1.5); assertEquals("", fx.getString("ref"))
     }
 
+    /** جوالين: ساعة الثاني انقاست غلط بـ 60 ميلي → بينتحرك كامل، وبعدها الفرق صفر */
+    @Test
+    fun phonesAreCheckedAgainstEachOther() {
+        for ((id, late) in listOf("p100005" to 60.0, "p100006" to 4.0)) {
+            val s = session(id, late, true)
+            // نفس الجلسة بس المايك جوال ثاني إله ساعة، وتأخير شبكته أعلى (فالأول هو المرجع)
+            val b = s.devices.remove("pc-t")!!
+            val d = DevInfo("ph2", "جوال 2", "both").also { x -> x.started = true; x.uploaded = true; for (i in 0 until 20) x.samples += DevSample(s.startElapsedNs + i * 2_000_000_000L, 0, 30_000_000) }
+            s.devices["ph2"] = d; SessionStore.save(s); assertTrue(b.started)
+            SessionStore.devDir(id, "pc-t").copyRecursively(SessionStore.devDir(id, "ph2"), overwrite = true)
+            SoundAlign.alignSession(id)
+            val n = SessionStore.load(id)!!
+            assertEquals(if (late > 12) -60 else 0, n.devices["ph2"]!!.nudgeMs, id)
+            assertEquals(0, n.devices["ph"]!!.nudgeMs)
+            val left = SoundAlign.measure(n, n.devices["ph2"]!!, n.devices["ph"]!!)!!
+            assertTrue(abs(left.ms) < 5, "ضل فرق ${left.ms}")
+            assertTrue(SoundAlign.notes[id]!!.single().ok)
+            SoundAlign.alignSession(id); assertEquals(n.devices["ph2"]!!.nudgeMs, SessionStore.load(id)!!.devices["ph2"]!!.nudgeMs)
+        }
+    }
+
     /** تسجيل قديم (بدون clockV) بدون صوت مشترك: بياخذ تأخير القديم، مش اللي اتعلّمناه من الجديد */
     @Test
     fun oldRecordingsDoNotUseNewLatency() {

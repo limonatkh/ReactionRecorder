@@ -1,6 +1,9 @@
 package com.reactionrecorder.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -47,7 +50,7 @@ fun SessionBar(v: HubView) {
                 )
             }
             // قبل ما تبلّش: مين ناقصه إشي (بتقدر تسجّل عادي)
-            for (t in v.plan.warnings) Text("⚠ $t", color = Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            for (t in v.plan.warnings.take(3)) Text("⚠ $t", color = Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp).clickable { UiPrefs.tab.value = "ppl" })
             if (v.lastSession != null && v.got.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Collected(v)
@@ -92,10 +95,15 @@ private fun Collected(v: HubView) {
         Spacer(Modifier.width(12.dp))
         TextButton(onClick = { openFolder(v.lastSession!!) }) { Text("افتح المجلد") }
     }
-    SoundAlign.notes[v.lastSession]?.let { (ok, t) -> Text(t, color = if (ok) Green else Accent, fontSize = 13.sp) }
+    // المزامنة: كله مؤكد = سطر واحد؛ وإلا بس اللي بدّه انتباه
+    SoundAlign.notes[v.lastSession]?.let { l ->
+        if (l.all { it.ok }) Text(if (l.size == 1) l[0].text else "✓ المزامنة مؤكدة بالصوت لكل الأجهزة", color = Green, fontSize = 13.sp)
+        else for (n in l.filter { !it.ok }.take(3)) Text(n.text, color = Accent, fontSize = 13.sp)
+    }
     // المرحلة 5: ابعت الجلسة لجوال يعمل المونتاج (بعد ما توصل كل الملفات، ومش للفحص السريع)
     if (!v.isCheck && need.isNotEmpty() && done == need.size) HandOff(v.lastSession!!, v.devices)
-    for (g in need) {
+    // كله وصل ومش فحص: السطر الأول بيكفي
+    if (v.isCheck || done < need.size) for (g in need) {
         val t = when {
             g.uploaded -> "✓ وصل"
             g.pc -> "…"
@@ -143,17 +151,14 @@ private fun openFolder(sid: String) {
 /** مايكات الكمبيوتر: تشغيل، اسم، مستوى حي، وربط بكمرة */
 @Composable
 fun MicsPanel(v: HubView) {
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("مايكات الكمبيوتر", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
             Text("${v.mics.count { it.on }} شغّال من ${v.mics.size}", color = TextDim, fontSize = 13.sp)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { Thread { LocalMics.refresh() }.start() }) { Text("حدّث القائمة", fontSize = 13.sp) }
-            TextButton(onClick = { open = !open }) { Text(if (open) "خبّي" else "ورجيني", fontSize = 13.sp) }
         }
-        if (!open) return@Column
         if (v.mics.isEmpty()) Text("ما لقيت ولا مايك موصول بالكمبيوتر.", color = TextDim, fontSize = 13.sp)
         for (m in v.mics) MicRow(m, v.plan.slots.firstOrNull { it.useMic == m.id && it.useCam.isNotEmpty() }?.name, v.session != null)
     }

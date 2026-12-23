@@ -67,11 +67,12 @@ object PodcastAnalyzer {
     }
 
     /**
-     * مستوى مايك بلحظة: كامل إذا صاحبه بيحكي أو ولا حدا مسموع بيحكي، وإلا بيوطى (duck).
+     * مستوى مايك بلحظة: كامل إذا صاحبه بيحكي، وبيوطى (duck) إذا غيره بيحكي.
+     * ولا حدا بيحكي → بيضل على اللي كان (prev): وإلا بكل وقفة كل المايكات بتنفتح مع بعض، وبيطلع صدى وضجة غرفة بتعلى وبتوطى.
      * اللي مايكه مكتوم ما بينحسب «بيحكي»، عشان صوته الواصل لمايك غيره ما يوطى.
      */
-    fun micLevel(mine: List<Int>, audible: Set<Int>, active: (Int) -> Boolean, duck: Float): Float =
-        if (mine.none(active) && audible.any(active)) duck else 1f
+    fun micLevel(mine: List<Int>, audible: Set<Int>, active: (Int) -> Boolean, duck: Float, prev: Float = 1f): Float =
+        if (mine.any(active)) 1f else if (audible.any(active)) duck else prev
 
     /** هل وصل فيديو كاميرا هذا الشخص؟ */
     fun hasVideo(ctx: Context, s: SessionInfo, dev: String): Boolean {

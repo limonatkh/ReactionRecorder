@@ -50,4 +50,15 @@ class PodHandOffTest {
         assertEquals(1f, PodcastAnalyzer.micLevel(listOf(0), setOf(0), { it in talking }, 0.35f), 0f)
         assertEquals(1f, PodcastAnalyzer.micLevel(listOf(1), setOf(0, 1), { it in talking }, 0.35f), 0f)
     }
+
+    /** بالوقفات: المايك الساكت بيضل واطي (ما بينفتح ويعمل صدى)، واللي كان بيحكي بيضل مفتوح */
+    @Test
+    fun micsStayPutInPauses() {
+        val all = setOf(0, 1); val nobody = { _: Int -> false }
+        assertEquals(0.15f, PodcastAnalyzer.micLevel(listOf(0), all, nobody, 0.15f, prev = 0.15f), 0f)
+        assertEquals(1f, PodcastAnalyzer.micLevel(listOf(1), all, nobody, 0.15f, prev = 1f), 0f)
+        assertEquals(1f, PodcastAnalyzer.micLevel(listOf(0), all, { it == 0 }, 0.15f, prev = 0.15f), 0f)
+        assertEquals(PodSetup.DUCK, PodSetup.fromJson(org.json.JSONObject("{\"duck\":0.35}")).duck, 0f)
+        assertEquals(PodSetup.DUCK, PodSetup.fromJson(org.json.JSONObject("{}")).duck, 0f)
+    }
 }
