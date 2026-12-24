@@ -78,6 +78,44 @@ class PodReviewTest {
         assertEquals(PodReview.MAX_MOMENTS, l.size); assertTrue(l.all { it.b - it.a > 5 }); assertEquals(l.map { it.t }.sorted(), l.map { it.t })
     }
 
+    /** الاقتراح ما بيرجع لجوّا الإيقاف المؤقت */
+    @Test
+    fun mistakeStopsAtThePause() {
+        val cuts = listOf(PCut(12.7, 20.6, PCut.PAUSE, true))
+        val it = PodReview.items(an(40.0, lane(40.0)), listOf(full(0.0, 40.0, 0)), listOf(PMarker(27.7, "oops")), cuts, intArrayOf(0), 0.0, 40.0, true).single()
+        assertEquals(20.6, it.a, 1e-6); assertEquals(27.7, it.b, 0.05); assertEquals(20.6, it.lo, 1e-6)
+    }
+
+    /** سكتة بتلمس جزء مقصوص: الباقي منها بيضل بالقائمة */
+    @Test
+    fun silencePartlyCutIsStillOffered() {
+        val gaps = listOf(PCut(0.3, 12.0, PCut.GAP), PCut(20.0, 22.0, PCut.GAP), PCut(30.0, 31.0, PCut.GAP))
+        val cuts = listOf(PCut(0.0, 2.0, PCut.PAUSE, true), PCut(19.0, 21.7, PCut.MANUAL, true))
+        val l = PodReview.gapsLeft(gaps, cuts, 0.9)
+        assertEquals(listOf(2.0 to 12.0, 30.0 to 31.0), l.map { it.a to it.b }); assertTrue(l.all { it.kind == PCut.GAP })
+        assertTrue(PodReview.gapsLeft(gaps, l + cuts, 0.9).isEmpty())
+    }
+
+    /** أرقام جلسة حقيقية من الجوال: أول صورة بعد 1.9 ثانية (كانت الحسبة تطلع صفر دايمًا) */
+    @Test
+    fun firstPictureOfARealSession() {
+        val s = SessionInfo("p1798112794171").also { it.startElapsedNs = 4934458657800L; it.endElapsedNs = 4975136467400L }
+        val dv = DevInfo("d030940d607a", "أ", "both")
+        for (x in listOf(4929924681400L to 251725147662866L, 4940460849800L to 251725160619246L, 4966512509800L to 251725147420093L, 4968938082350L to 251725144773022L)) dv.samples.add(DevSample(x.first, x.second, 5_000_000L))
+        val v = org.json.JSONObject("{\"startBoot\":256659449462782,\"first\":256661583550357}")
+        assertEquals(1.9, PodStudio.firstPicSec(s, dv, v), 0.03)
+        assertEquals(0.0, PodStudio.firstPicSec(s, dv, org.json.JSONObject("{\"startBoot\":256659449462782,\"first\":256659449462782}")), 0.0)
+    }
+
+    /** ⭐ على لحظة بدون كلام: قص الصمت ما بيخلي الريل ثانية وحدة */
+    @Test
+    fun starReelIsNotEatenBySilence() {
+        val setup = PodSetup().also { it.people.add(PodPerson("أ", "cam", "cam")) }
+        fun reel(l: BooleanArray) = PodStudio.Data(SessionInfo("p1"), setup, an(60.0, l), null, null, emptyList()).let { d -> PodStudio.keepSegs(d, PodStudio.starReel(d, 0.0, 10.0, "أ", "", 30f)).sumOf { it[1] - it[0] } }
+        assertEquals(10.0, reel(lane(60.0, 1.0 to 1.4)), 0.01)
+        assertTrue(reel(lane(60.0, 0.0 to 4.0, 6.0 to 10.0)) in 7.0..9.5) // فيها كلام: الصمت بينقص عادي
+    }
+
     /** الكمرة بتفتح بعد ما بلّش التسجيل: البودكاست ما بيبلّش بسواد */
     @Test
     fun podcastDoesNotStartBlack() {

@@ -15,7 +15,7 @@ object PodReview {
     const val OOPS = "oops"; const val STAR = "star"; const val WRONG = "wrong"; const val BOTH = "both"
 
     /** [a,b] = الجزء المقصود. shown = اللي ظاهر هلأ، who = اللي ممكن يظهروا بداله، hear = مايك مين نسمع */
-    class Item(val kind: String, val t: Double, var a: Double, var b: Double, val shown: Int, val who: List<Int>, val hear: Int) {
+    class Item(val kind: String, val t: Double, var a: Double, var b: Double, val shown: Int, val who: List<Int>, val hear: Int, val lo: Double = 0.0) {
         val key get() = "$kind:${Math.round(t * 10)}"
     }
 
@@ -33,8 +33,10 @@ object PodReview {
                 val s0 = speechStart(an, m.t - 6, a, 14.0) ?: max(a, m.t - 15); val s1 = pauseAfter(an, m.t + 4, b, 12.0) ?: min(b, m.t + 10)
                 if (s1 - s0 >= 3) out += Item(STAR, m.t, s0, s1, near, emptyList(), loudest(an, s0, s1, near))
             } else {
-                val s0 = speechStart(an, m.t - 1, a, 20.0) ?: max(a, m.t - 8); val s1 = speechResumes(an, m.t, b, 6.0)
-                if (s1 - s0 >= 0.3) out += Item(OOPS, m.t, s0, s1, near, emptyList(), loudest(an, s0, s1, near))
+                // ما بنرجع لورا لجزء مقصوص أصلًا (إيقاف مؤقت، سكتة…)
+                val lo = max(a, cuts.filter { it.b <= m.t }.maxOfOrNull { it.b } ?: a)
+                val s0 = speechStart(an, m.t - 1, lo, 20.0) ?: max(lo, m.t - 8); val s1 = speechResumes(an, m.t, b, 6.0)
+                if (s1 - s0 >= 0.3) out += Item(OOPS, m.t, s0, s1, near, emptyList(), loudest(an, s0, s1, near), lo)
             }
         }
         if (shotsToo) {
@@ -127,6 +129,11 @@ object PodReview {
         val sh = if (who.size == 1) PodShot(a, b, PodShot.FULL, who[0], IntArray(0)) else PodShot(a, b, PodShot.MULTI, who.min(), who.sorted().toIntArray())
         sh.locked = true; sh.tag = "manual"
         p.shots = PodEngine.tidy(PodEngine.overlay(p.shots, listOf(sh)))
+    }
+
+    /** السكتات بعد ما نشيل منها اللي مقصوص أصلًا (سكتة نصها إيقاف مؤقت: بنسأل عن الباقي بس) */
+    fun gapsLeft(gaps: List<PCut>, cuts: List<PCut>, minLen: Double): List<PCut> = gaps.flatMap { g ->
+        PodEngine.keepSegments(g.a, g.b, cuts).filter { it[1] - it[0] >= minLen }.map { PCut(it[0], it[1], PCut.GAP) }
     }
 
     fun left(all: List<Item>, done: Set<String>) = all.filter { it.key !in done }
