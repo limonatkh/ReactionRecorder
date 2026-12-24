@@ -356,6 +356,13 @@ object PodStudio {
         return p
     }
 
+    /** ريل من علامة ⭐: إذا قص الصمت أكل اللحظة (صوت واطي أو حركة بدون كلام) بيضل كامل */
+    fun starReel(d: Data, a: Double, b: Double, title: String, reason: String, target: Float): PodProject {
+        val p = newReel(d, a, b, title, reason, target)
+        if (keepSegs(d, p).sumOf { it[1] - it[0] } < min(5.0, (b - a) * 0.5)) p.st.silence = "off"
+        return p
+    }
+
     /** خيار الإعدادات: كيف تُملأ لحظة قلب الكاميرا في المشاريع الجديدة */
     @Volatile var defaultFlipFill = "freeze"
 
@@ -501,17 +508,20 @@ fun videoFirstSec(ctx: Context, s: SessionInfo, dev: String): Double = try {
     val dv = s.devices[dev]
     val mf = File(SessionStore.devDir(ctx, s.id, dev), "meta.json")
     if (dv == null || dev.isEmpty() || !mf.exists()) 0.0 else {
-        val vm = org.json.JSONObject(mf.readText()).optJSONObject("video")
-        val first = vm?.optLong("first", 0L) ?: 0L
-        if (vm == null || first <= 0L) 0.0 else {
-            val sb = vm.optLong("startBoot")
-            val target = (first - sb) / 1e6
-            val vt = Finalizer.SatVideoTime(s, dv, sb)
-            var lo = 0.0; var hi = 30.0
-            repeat(40) { val m = (lo + hi) / 2; if (vt.fileMs(s.startElapsedNs + (m * 1e9).toLong()) < target) lo = m else hi = m }
-            if (hi >= 29.9) 0.0 else hi
-        }
+        org.json.JSONObject(mf.readText()).optJSONObject("video")?.let { firstPicSec(s, dv, it) } ?: 0.0
     }
 } catch (_: Throwable) { 0.0 }
+
+/** fileMs بياخد زمن الجلسة نفسه (بيضيف بداية الجلسة لحاله) */
+fun firstPicSec(s: SessionInfo, dv: DevInfo, video: org.json.JSONObject): Double {
+    val first = video.optLong("first", 0L); if (first <= 0L) return 0.0
+    val sb = video.optLong("startBoot")
+    val target = (first - sb) / 1e6
+    val vt = Finalizer.SatVideoTime(s, dv, sb)
+    if (vt.fileMs(0L) >= target) return 0.0 // الصورة كانت جاهزة من الأول
+    var lo = 0.0; var hi = 30.0
+    repeat(40) { val m = (lo + hi) / 2; if (vt.fileMs((m * 1e9).toLong()) < target) lo = m else hi = m }
+    return if (hi >= 29.9) 0.0 else hi
+}
 
 }

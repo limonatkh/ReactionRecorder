@@ -301,7 +301,7 @@ class HomeActivity : BaseActivity() {
         if (s == sig) return
         val firstWithData = sig.isEmpty() || sig == filter
         sig = s
-        if (firstWithData) renderFilters()
+        renderFilters()
         val act = cache.count { states[it.id]!!.needsAction }
         projSub.text = if (cache.isEmpty()) "" else UiKit.projects(cache.size) + if (act > 0) tx(" · $act بدها إجراء", " · $act need action") else ""
         projList.removeAllViews()

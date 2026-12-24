@@ -644,7 +644,7 @@ class PodcastEditActivity : BaseActivity() {
         undoIcon?.alpha = if (undo.canUndo()) 1f else 0.35f; redoIcon?.alpha = if (undo.canRedo()) 1f else 0.35f
         undoIcon?.isEnabled = undo.canUndo(); redoIcon?.isEnabled = undo.canRedo()
         status.text = summary()
-        val left = try { QuickReview.pending(this, sid, dd, pp).size + (if (QuickReview.gaps(dd, pp).isNotEmpty()) 1 else 0) } catch (_: Throwable) { 0 }
+        val left = try { QuickReview.pending(this, sid, dd, pp).size + (if (QuickReview.gaps(this, sid, dd, pp).isNotEmpty()) 1 else 0) } catch (_: Throwable) { 0 }
         reviewBtn.visibility = if (left > 0) View.VISIBLE else View.GONE
         reviewBtn.text = tx("راجع ($left)", "Review ($left)")
         titleTv.text = if (isReel) tx("ريل: ", "Reel: ") + pp.title else tx("الحلقة الكاملة", "Full episode")
@@ -1402,7 +1402,7 @@ class PodcastEditActivity : BaseActivity() {
             // مراجعة سريعة قبل التصدير
             if (tool == "export") for ((l, col) in PodExplain.inEdit(this, dd, pp).take(6)) c.addView(UiKit.text(this, l, 12.5f, col).apply { setPadding(0, dp(2), 0, dp(2)) })
             c.addView(rowOf(btn("👁 " + tx("شوف الحلقة كاملة (خفيف 360p)", "Watch the whole episode (light 360p)")) { startJob(PodcastExportService.ACTION_EXPORT, forceH = 360) }))
-            c.addView(rowOf(btn(tx("⬆ صدّر الفيديو", "⬆ Export the video"), true) { startJob(PodcastExportService.ACTION_EXPORT) }))
+            c.addView(rowOf(btn(tx("⬆ صدّر الفيديو", "⬆ Export the video"), true) { if (reviewBtn.visibility == View.VISIBLE) reviewExport() else startJob(PodcastExportService.ACTION_EXPORT) }))
             c.addView(hint(tx("الاثنين بيعملوا نفس المونتاج بالزبط من أوله لآخره (مع الإنترو والفاصل والأوترو). التصدير بينحفظ بالمعرض لحاله أول ما يخلص، حتى لو طلعت من التطبيق. الخفيف بس للمشاهدة.", "Both make the exact same edit start to end (with intro, bridge and outro). The export saves itself to the gallery when it finishes, even if you leave the app. The light one is just for watching.")))
             c.addView(sub(tx("📂 تصديرات هالمشروع", "📂 This project's exports")))
             PodUi.exportList(this, c, sid, pp.id) { buildBody() }
