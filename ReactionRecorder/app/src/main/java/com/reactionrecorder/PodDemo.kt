@@ -125,7 +125,7 @@ class LayoutDemoView(ctx: Context) : View(ctx) {
                     PodShot.WIDE -> tx("الكاميرا العامة", "Wide camera")
                     else -> tx("شاشة مقسومة: ", "Split: ") + (if (sh.others.isNotEmpty()) sh.others else intArrayOf(sh.main)).joinToString(" | ") { nm(it) }
                 }
-                val why = when (sh.tag) { "short" -> tx(" (رد قصير)", " (short reply)"); "settle" -> tx(" (تبادلوا الحكي بسرعة)", " (fast exchange)"); "zoom", "break" -> tx(" (كسر الملل)", " (cutaway)"); "reaction" -> tx(" (رد فعل)", " (reaction)"); else -> "" }
+                val why = when (sh.tag) { "short" -> tx(" (رد قصير)", " (short reply)"); "settle" -> tx(" (تبادلوا الحكي بسرعة)", " (fast exchange)"); "zoom", "break" -> when (sh.why) { "reply" -> tx(" (جملة قصيرة)", " (short line)"); "solo" -> tx(" (وسط النقاش)", " (within the debate)"); else -> tx(" (كسر الملل)", " (cutaway)") }; "reaction" -> tx(" (رد فعل)", " (reaction)"); else -> "" }
                 val len = String.format(java.util.Locale.US, "%.1f", d) + tx("ث", "s")
                 val cap = "${clock(vt)} · $who$why · $len" + if (d > realMaxScene) tx(" (مختصرة هون)", " (shortened here)") else ""
                 val others = if (sh.type == PodShot.MULTI && sh.others.isEmpty()) intArrayOf(sh.main) else sh.others

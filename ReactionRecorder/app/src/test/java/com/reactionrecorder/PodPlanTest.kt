@@ -122,7 +122,7 @@ class PodPlanTest {
     }
 
     @Test fun firstAppearanceHold() {
-        val r = PodPlan.plan(an(30.0, listOf(0.0 to 2.0, 4.0 to 30.0), listOf(2.0 to 4.0)), two, false, PodPlan.Cfg(firstHold = 5.0), 0.0, 30.0)
+        val r = PodPlan.plan(an(30.0, listOf(0.0 to 30.0), listOf(1.0 to 4.0)), two, false, PodPlan.Cfg(together = "both", firstHold = 5.0), 0.0, 30.0)
         assertTrue("first ${r[0].end}", r[0].end >= 5.0)
     }
 
@@ -205,7 +205,7 @@ class PodPlanTest {
         var x = 0.0; var who = 0
         for (len in listOf(4.0, 2.0, 3.0, 1.5, 5.0, 2.0, 1.4, 6.0, 2.5, 3.0)) { (if (who == 0) aT else bT).add(x to x + len); x += len; who = 1 - who }
         val res = listOf("calm", "balanced", "lively").map { pace -> pace to PodPlan.plan(an(x, aT, bT), two, false, PodPlan.Cfg(pace = pace), 0.0, x) }
-        for ((pace, r) in res) { cont(r); val m = PodPlan.Cfg(pace = pace).minShot; assertTrue(pace, r.dropLast(1).all { it.dur >= m - 1e-6 }) }
+        for ((pace, r) in res) { cont(r); val m = PodPlan.Cfg(pace = pace).minShot; assertTrue(pace, r.dropLast(1).all { it.dur >= (if (it.why == "reply") 1.25 else m) - 1e-6 }) }
         assertTrue("${res.map { it.second.size }}", res[0].second.size <= res[1].second.size && res[1].second.size <= res[2].second.size)
     }
 

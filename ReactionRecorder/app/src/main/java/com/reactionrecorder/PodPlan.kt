@@ -19,8 +19,18 @@ import kotlin.math.min
  * ٤. الكاميرا هي الوحدة: شخصين على نفس الكاميرا → تبادل الدور بينهم ما بيقلب.
  * ٥. لما يحكوا مع بعض: يا بتضل على اللي كان، يا الاثنين مع بعض (تقسيم — بس للكاميرتين اللي بيحكوا)،
  *    يا الكاميرا العامة إذا موجودة.
- * ٦. كسر الملل (اختياري): بالكلام الطويل لقطة ٢٫٥ ث على المستمع كل N ثانية.
- * ٧. أول ظهور لكل كاميرا ببداية الفيديو بيطوّل (عشان الاسم ينقرا).
+ *
+ * وفوق هالقاعدة طبقات، كل وحدة لسيناريو (بالترتيب):
+ * ٦. سؤال وبعده سكوت: بعد ثانية من آخر كلمة الكاميرا على اللي رح يجاوب (وهو بيفكر).
+ * ٧. جواب أو سؤال قصير لحاله (المتكلم سكت عشانه): لقطة قصيرة على صاحبه. «آه» فوق كلام غيره: لا.
+ * ٨. ثلاثة وأكثر مع بعض، ضحكة جماعية، ردود سريعة بين ثلاثة: العامة، وإلا الكل مقسومين (أكثر من ٤ كاميرات = آخر ٤ حكوا).
+ * ٩. اللي بيحكي ما إله كاميرا: العامة أو الكل، بدل ما نضل على واحد ساكت.
+ * ١٠. لقطة مشتركة طويلة: كل ١٢ ث لقطة على الأقوى حكي وبترجع.
+ * ١١. كسر الملل (اختياري): بالكلام الطويل لقطة على المستمع كل N ثانية عند وقفة، وبتدور على المستمعين؛
+ *     و٣ كاميرات وأكثر: كل ٣ دقايق تقريبًا لقطة للكل.
+ * ١٢. أول ظهور ببداية الفيديو بيطوّل، بس عمره ما بيأخّر الكاميرا عن حدا ثاني أخد الحكي.
+ * ١٣. أول الحلقة وآخرها لقطة للكل ([ends]، بتنضاف للحلقة الكاملة بس).
+ * ٨ و٩ و١٣ بيقسموا الشاشة بس إذا خيار ٥ «مع بعض» أو «العامة» (يعني التقسيم مسموح).
  */
 object PodPlan {
     class Cfg(
@@ -36,7 +46,11 @@ object PodPlan {
         val breakEvery: Int = 0,
         val breakLen: Double = 2.5,
         val firstHold: Double = 0.0,
+        /** لقطة للكل بأول الحلقة وآخرها */
+        val ends: Boolean = true,
     ) {
+        /** مسموح تنقسم الشاشة؟ (ستايل «بتضل» و«بتنتقل» = ولا تقسيم) */
+        val split: Boolean get() = together == "both" || together == "wide"
         val take: Double get() = when (pace) { "calm" -> 1.8; "lively" -> 0.8; else -> 1.2 }
         val minShot: Double get() = when (pace) { "calm" -> 2.5; "lively" -> 1.2; else -> 1.8 }
         val window: Double get() = (take * 1.6).coerceIn(1.2, 4.0)
@@ -50,6 +64,7 @@ object PodPlan {
                 breakEvery = st.brk,
                 breakLen = st.brkLen.toDouble(),
                 firstHold = st.firstHold.toDouble(),
+                ends = st.ends,
             )
         }
     }
@@ -68,10 +83,11 @@ object PodPlan {
         // ── أكثر من شخص على نفس الكاميرا: الكاميرا هي «المتكلم». حكي أي واحد فيهم = حكي كاميرته
         //    (هيك اثنين بيتبادلوا على نفس الكاميرا بيحسبوا مع بعض، وما بتضيع عليهم الكاميرا)
         val len = an.active.maxOf { it.size }
-        val rows = Array(cams.size) { BooleanArray(len) }
-        for (p in 0 until n0) { val c = cams.indexOf(camOf[p]); if (c < 0) continue; val r = an.active[p]; for (i in r.indices) if (r[i]) rows[c][i] = true }
-        val camAn = PodAnalysis(an.frameSec, rows, FloatArray(cams.size) { -20f }, an.duration)
-        val res = core(camAn, IntArray(cams.size) { it }, hasWide, cfg, a, b)
+        //    آخر صف: كل اللي ما إلهم كاميرا
+        val rows = Array(cams.size + 1) { BooleanArray(len) }
+        for (p in 0 until n0) { val c = cams.indexOf(camOf[p]).let { if (it < 0) cams.size else it }; val r = an.active[p]; for (i in r.indices) if (r[i]) rows[c][i] = true }
+        val camAn = PodAnalysis(an.frameSec, rows, FloatArray(cams.size + 1) { -20f }, an.duration)
+        val res = core(camAn, IntArray(cams.size + 1) { if (it < cams.size) it else -1 }, hasWide, cfg, a, b)
         // نرجّع لكل لقطة شخص من الكاميرا (اللي حكى أكثر فيها) — الصورة نفسها، بس عشان الاسم والقص
         fun rep(c: Int, s0: Double, s1: Double): Int {
             val ps = (0 until n0).filter { camOf[it] == cams[c] }
@@ -231,24 +247,282 @@ object PodPlan {
             }
             if (tops.isNotEmpty()) res = PodEngine.overlay(res, tops)
         }
-        // ── كسر الملل (اختياري): لقطة على المستمع بالكلام الطويل
-        if (cfg.breakEvery > 0) {
-            val tops = ArrayList<PodShot>()
-            for (sh in res) {
-                if (sh.type != PodShot.FULL || sh.dur < cfg.breakEvery * 1.3) continue
-                val listener = withCam.firstOrNull { camOf[it] != camOf[sh.main] } ?: continue
-                var x = sh.start + cfg.breakEvery
-                while (x + cfg.breakLen < sh.end - cfg.minShot) {
-                    tops.add(PodShot(x, x + cfg.breakLen, PodShot.FULL, listener, IntArray(0)).also { it.tag = "break" })
-                    x += cfg.breakEvery + cfg.breakLen
-                }
-            }
-            if (tops.isNotEmpty()) res = PodEngine.overlay(res, tops)
-        }
-        // ── أول ظهور ببداية الفيديو
-        if (cfg.firstHold > 0) res = PodEngine.firstHold(res, cfg.firstHold)
+        // ── السيناريوهات (طبقات فوق القاعدة)
+        val k = Talk(an, camOf, withCam)
+        res = thinking(res, k, cfg)
+        res = replies(res, k, cfg)
+        res = groups(res, k, hasWide, cfg, a, b)
+        res = longShared(res, k, cfg)
+        if (cfg.breakEvery > 0) res = breaks(res, k, hasWide, cfg, a)
+        if (cfg.firstHold > 0) res = hold(res, camOf, cfg.firstHold)
         return PodEngine.tidy(merge(res))
     }
+
+    // ═══════════ السيناريوهات ═══════════
+
+    /** مين حكى ومتى. [cam] = واحد لكل كاميرا (الأشخاص اللي على نفس الكاميرا مجموعين قبل) */
+    private class Talk(val an: PodAnalysis, val camOf: IntArray, val cam: List<Int>) {
+        val fs = an.frameSec
+        /** جمل كل شخص (فراغ أقل من نص ثانية ما بيقطع، وأقل من ٠٫٣ ث ما بينحسب) */
+        val utts: List<List<DoubleArray>> = List(min(camOf.size, an.active.size)) { p ->
+            val r = an.active[p]; val l = ArrayList<DoubleArray>(); var i = 0
+            while (i < r.size) {
+                if (!r[i]) { i++; continue }
+                var j = i; while (j < r.size && r[j]) j++
+                val last = l.lastOrNull()
+                if (last != null && i * fs - last[1] < 0.5) last[1] = j * fs else l.add(doubleArrayOf(i * fs, j * fs))
+                i = j
+            }
+            l.filter { it[1] - it[0] >= 0.3 - 1e-6 }
+        }
+        /** اللي ما إلهم كاميرا */
+        val off: List<Int> get() = utts.indices.filter { camOf[it] < 0 }
+        /** قديش p حكى بين t0 وt1 (ثواني) */
+        fun secs(p: Int, t0: Double, t1: Double): Double {
+            val r = an.active[p]; var c = 0
+            for (i in max(0, Math.round(t0 / fs).toInt()) until min(r.size, Math.round(t1 / fs).toInt())) if (r[i]) c++
+            return c * fs
+        }
+        /** آخر لحظة حكى فيها p قبل t (أو null) */
+        fun lastBefore(p: Int, t: Double): Double? {
+            val r = an.active[p]; var i = min(r.size, Math.round(t / fs).toInt()) - 1
+            while (i >= 0) { if (r[i]) return (i + 1) * fs; i-- }
+            return null
+        }
+        fun firstAfter(p: Int, t: Double): Double? {
+            val r = an.active[p]; var i = max(0, Math.round(t / fs).toInt())
+            while (i < r.size) { if (r[i]) return i * fs; i++ }
+            return null
+        }
+    }
+
+    private fun full(p: Int, a: Double, b: Double, tag: String, why: String) = PodShot(a, b, PodShot.FULL, p, IntArray(0)).also { it.tag = tag; it.why = why }
+
+    /** لقطة للكل: العامة إذا موجودة، وإلا الكاميرات كلها مقسومة (أكثر من ٤ = آخر ٤ حكوا لحد [b]). null = التقسيم ممنوع أو ما في إلا كاميرا */
+    private fun everyone(k: Talk, hasWide: Boolean, cfg: Cfg, a: Double, b: Double, why: String): PodShot? {
+        if (hasWide) return PodShot(a, b, PodShot.WIDE, 0, IntArray(0)).also { it.why = why }
+        if (!cfg.split || k.cam.size < 2) return null
+        val who = (if (k.cam.size <= 4) k.cam else k.cam.sortedByDescending { k.lastBefore(it, b) ?: -1.0 }.take(4)).sortedBy { k.camOf[it] }
+        return PodShot(a, b, PodShot.MULTI, who.min(), who.toIntArray()).also { it.why = why }
+    }
+
+    /** يحط لقطات فوق اللقطات، والبواقي القصيرة (أقل من [frag]) من لقطة انقصّت بتروح للّقطة الجديدة اللي جنبها */
+    private fun lay(base: List<PodShot>, tops: List<PodShot>, frag: Double): MutableList<PodShot> {
+        if (tops.isEmpty()) return base.toMutableList()
+        val res = PodEngine.overlay(base, tops)
+        fun isTop(x: PodShot) = tops.any { it.why == x.why && it.type == x.type && x.start < it.end && x.end > it.start }
+        var i = 0
+        while (i < res.size) {
+            val x = res[i]
+            if (x.dur >= frag || isTop(x) || base.any { kotlin.math.abs(it.start - x.start) < 1e-6 && kotlin.math.abs(it.end - x.end) < 1e-6 }) { i++; continue }
+            val nx = res.getOrNull(i + 1); val pv = res.getOrNull(i - 1)
+            if (nx != null && isTop(nx)) { nx.start = x.start; res.removeAt(i) }
+            else if (pv != null && isTop(pv)) { pv.end = x.end; res.removeAt(i) }
+            else i++
+        }
+        return res
+    }
+
+    /** ٦. واحد خلّص (سؤال) وسكتوا ثانيتين وأكثر، وبعدها الثاني جاوب → الكاميرا على الثاني بعد ثانية */
+    private fun thinking(list: List<PodShot>, k: Talk, cfg: Cfg): MutableList<PodShot> {
+        val res = list.map { it.copy() }.toMutableList()
+        var i = 0
+        while (i + 1 < res.size) {
+            val c = res[i]
+            val wide = res[i + 1].takeIf { it.type == PodShot.WIDE && it.why == "silence-wide" }
+            val nx = if (wide != null) res.getOrNull(i + 2) else res[i + 1]
+            i++
+            if (c.type != PodShot.FULL || nx == null || nx.type != PodShot.FULL || k.camOf[nx.main] == k.camOf[c.main]) continue
+            val tb = k.utts[nx.main].lastOrNull { it[0] <= nx.start + 0.5 && it[1] > nx.start }?.get(0) ?: continue
+            // آخر واحد حكى غيره («اممم» منه هو ما بتغيّر إشي)
+            val last = k.utts.indices.filter { it != nx.main }.mapNotNull { p -> k.lastBefore(p, tb)?.let { p to it } }.maxByOrNull { it.second } ?: continue
+            if (last.first != c.main || tb - last.second < 2.0) continue
+            if (wide != null && tb - last.second > 8.0) continue // سكوت طويل: العامة أحسن
+            val s = max(last.second + 1.0, c.start + cfg.minShot)
+            if (nx.start - s < 0.5) continue
+            if (wide != null) res.remove(wide)
+            c.end = s; nx.start = s; nx.why = "think"
+        }
+        return res
+    }
+
+    /** ٧. جملة قصيرة لحالها والمتكلم ساكت عشانها («لا»، «كم سنة؟») → لقطة قصيرة على صاحبها */
+    private fun replies(list: List<PodShot>, k: Talk, cfg: Cfg): MutableList<PodShot> {
+        val tops = ArrayList<PodShot>()
+        val words = k.cam.flatMap { p -> k.utts[p].filter { it[1] - it[0] < 3.0 }.map { p to it } }.sortedBy { it.second[0] }
+        for ((p, w) in words) {
+            val h = list.firstOrNull { w[0] >= it.start && w[0] < it.end } ?: continue
+            if (h.type != PodShot.FULL || k.camOf[h.main] == k.camOf[p] || w[1] > h.end) continue
+            // صاحب الدور كان بيحكي جملة حقيقية وسكت (تبادل سريع: لا)
+            val hu = k.utts[h.main].lastOrNull { it[0] < w[0] } ?: continue
+            if (hu[1] > w[0] + 0.05 || hu[1] - hu[0] < 2.0 || w[0] - hu[1] > 4.0) continue
+            val back = k.firstAfter(h.main, hu[1] + fsEps) ?: continue
+            if (back < w[1] - 0.05) continue
+            // كلمة قصيرة بوقفة قصيرة = «آه» عادية
+            if (back - hu[1] < 2.0 && w[1] - w[0] < 1.0) continue
+            if (k.utts.indices.any { it != p && k.secs(it, hu[1], back) > 0.1 }) continue
+            if ((tops.lastOrNull()?.end ?: -99.0) > w[0] - 8.0) continue
+            val s = max(w[0] - 0.3, hu[1]); val e = max(s + 1.3, min(w[1] + 0.4, max(back, w[1])))
+            if (s - h.start < cfg.minShot) continue
+            tops.add(full(p, s, e, "break", "reply"))
+        }
+        return lay(list, tops, min(cfg.minShot, 1.5))
+    }
+    private const val fsEps = 0.01
+
+    /** ٨ و٩. وقت الكل: ثلاثة وأكثر مع بعض، ردود سريعة بين ثلاثة، أو المتكلم ما إله كاميرا */
+    private fun groups(list: List<PodShot>, k: Talk, hasWide: Boolean, cfg: Cfg, a: Double, b: Double): MutableList<PodShot> {
+        val tops = ArrayList<PodShot>()
+        if (cfg.split && k.cam.size >= 3) {
+            val rs = ArrayList<DoubleArray>()
+            // ثلاث كاميرات وأكثر بيحكوا بنفس الوقت ثانيتين على الأقل (فراغ لحد ثانية ونص ما بيقطع)
+            var t = a; var s = -1.0; var last = -1.0
+            fun close() { if (s >= 0 && last - s >= 2.0) rs.add(doubleArrayOf(s, last)); s = -1.0 }
+            while (t < b) {
+                if (k.cam.count { k.secs(it, t - 0.5, t + 0.5) >= 0.3 } >= 3) { if (s < 0) s = t; last = t } else if (s >= 0 && t - last > 1.5) close()
+                t += DT
+            }
+            close()
+            // ردود سريعة: ٤ جمل قصيرة ورا بعض بأقل من ٨ ثواني، من ثلاثة على الأقل
+            val all = k.cam.flatMap { p -> k.utts[p].filter { it[1] - it[0] >= 0.5 }.map { p to it } }.sortedBy { it.second[0] }
+            val solo = all.filter { (p, u) -> all.none { (q, v) -> q != p && v[1] - v[0] > u[1] - u[0] && min(u[1], v[1]) - max(u[0], v[0]) > (u[1] - u[0]) * 0.7 } }
+            for (i in 0..solo.size - 4) {
+                val g = solo.subList(i, i + 4)
+                if (g.any { it.second[1] - it.second[0] > 3.0 } || g.map { it.first }.distinct().size < 3) continue
+                if ((1..3).any { g[it].first == g[it - 1].first } || g[3].second[1] - g[0].second[0] > 8.0) continue
+                rs.add(doubleArrayOf(g[0].second[0], g[3].second[1]))
+            }
+            val joined = ArrayList<DoubleArray>()
+            for (r in rs.sortedBy { it[0] }) { val l = joined.lastOrNull(); if (l != null && r[0] <= l[1] + 1.5) l[1] = max(l[1], r[1]) else joined.add(r.copyOf()) }
+            for (r in joined) {
+                val s0 = max(a, r[0] + cfg.togetherAfter); val e = min(b, r[1])
+                if (e - s0 >= 1.5) everyone(k, hasWide, cfg, s0, e, "group")?.let { tops.add(it) }
+            }
+        }
+        // واحد بمايك بدون كاميرا ماخد الحكي لحاله
+        for (p in k.off) for (u in k.utts[p]) {
+            val s0 = max(a, u[0] - 0.15); val e = min(b, u[1])
+            if (e - s0 < max(2.0, cfg.take) || k.cam.sumOf { k.secs(it, s0, e) } > (e - s0) * 0.25) continue
+            if (tops.any { it.start < e && it.end > s0 }) continue
+            everyone(k, hasWide, cfg, s0, e, "offcam")?.let { tops.add(it) }
+        }
+        return lay(list, tops, cfg.minShot)
+    }
+
+    /** ١٠. لقطة مشتركة (اثنين أو الكل) طويلة → كل ١٢ ث لقطة على الأقوى حكي، وبترجع */
+    private fun longShared(list: List<PodShot>, k: Talk, cfg: Cfg): MutableList<PodShot> {
+        if (k.cam.size < 2) return list.toMutableList()
+        val tops = ArrayList<PodShot>()
+        var prev = -1
+        for (sh in list) {
+            if ((sh.type != PodShot.MULTI && sh.type != PodShot.WIDE) || sh.why == "silence-wide") continue
+            val who = if (sh.type == PodShot.MULTI) sh.others.toList() else k.cam
+            var x = sh.start + SHARED
+            while (x + SOLO + 3.0 <= sh.end) {
+                // بداية جملة حقيقية قريبة من الموعد، وإلا اللي بيحكي أكثر بوقتها. إذا متعادلين تقريبًا: بالدور
+                val near = who.flatMap { p -> k.utts[p].filter { it[0] >= x - 2 && it[0] <= x + 3 && it[1] - it[0] >= 1.5 }.map { p to it } }
+                val pick = near.filter { it.first != prev }.maxByOrNull { it.second[1] - it.second[0] } ?: near.firstOrNull()
+                val s = (pick?.let { it.second[0] - 0.15 } ?: x).coerceIn(sh.start + 5.0, sh.end - SOLO - 2.0)
+                val p = pick?.first ?: who.sortedByDescending { k.secs(it, s, s + SOLO) }.let { o ->
+                    if (o[0] == prev && k.secs(o[1], s, s + SOLO) >= k.secs(o[0], s, s + SOLO) * 0.7) o[1] else o[0]
+                }
+                tops.add(full(p, s, s + SOLO, "break", "solo"))
+                prev = p; x = s + SOLO + SHARED
+            }
+        }
+        return lay(list, tops, 1.0)
+    }
+    private const val SHARED = 12.0
+    private const val SOLO = 4.0
+
+    /** ١١. كسر الملل: لقطة على المستمع بالكلام الطويل، عند وقفة قريبة من الموعد، وبتدور على المستمعين */
+    private fun breaks(list: List<PodShot>, k: Talk, hasWide: Boolean, cfg: Cfg, a: Double): MutableList<PodShot> {
+        val tops = ArrayList<PodShot>()
+        val shown = HashMap<Int, Double>()
+        var lastAll = a
+        for (sh in list.sortedBy { it.start }) {
+            if (sh.type == PodShot.MULTI || sh.type == PodShot.WIDE) lastAll = sh.end
+            if (sh.type != PodShot.FULL || sh.tag == "break" || sh.dur < cfg.breakEvery * 1.3) continue
+            val others = k.cam.filter { k.camOf[it] != k.camOf[sh.main] }
+            var x = sh.start + cfg.breakEvery
+            while (x + cfg.breakLen < sh.end - cfg.minShot) {
+                // وقفة بكلامه (ثلث ثانية وأكثر) أقرب إشي للموعد، بحدود ٥ ث
+                val us = k.utts[sh.main]
+                var s = x
+                var best = 5.0
+                for (i in 1 until us.size) {
+                    val p0 = us[i - 1][1]
+                    val d = kotlin.math.abs(p0 - x)
+                    if (d < best && p0 > sh.start + cfg.minShot && p0 + cfg.breakLen < sh.end - cfg.minShot) { best = d; s = p0 }
+                }
+                val e = s + cfg.breakLen
+                val all = if (k.cam.size >= 3 && s - lastAll >= ALL_EVERY) everyone(k, hasWide, cfg, s, e, "break-all") else null
+                if (all != null) { tops.add(all.also { it.tag = "break" }); lastAll = e }
+                else {
+                    // اللي ما ظهر كمستمع من زمان؛ وإذا متساويين اللي حكى آخر مرة
+                    val l = others.minWithOrNull(compareBy<Int>({ shown[it] ?: -1.0 }, { -(k.lastBefore(it, s) ?: -1.0) })) ?: break
+                    shown[l] = s
+                    tops.add(full(l, s, e, "break", "break"))
+                }
+                x = e + cfg.breakEvery
+            }
+        }
+        return lay(list, tops, 1.0)
+    }
+    private const val ALL_EVERY = 180.0
+
+    /**
+     * ١٢. أول مرة كل كاميرا بتطلع (بأول دقيقة ونص): بتضل [hold] ثواني حتى لو صار تقسيم أو لقطة مستمع بالنص.
+     * بس إذا حدا ثاني أخد الحكي، بنروح عليه بوقته — ولا مرة بنخبّي اللي بيحكي.
+     */
+    private fun hold(list: List<PodShot>, camOf: IntArray, hold: Double): MutableList<PodShot> {
+        val res = list.sortedBy { it.start }.map { it.copy() }.toMutableList()
+        val t0 = res.firstOrNull()?.start ?: return res
+        val seen = HashSet<Int>()
+        var i = 0
+        while (i < res.size) {
+            val s = res[i++]
+            if (s.start > t0 + 90) break
+            if (s.type != PodShot.FULL || s.tag == "break" || !seen.add(camOf[s.main])) continue
+            val want = s.start + hold
+            while (i < res.size && s.end < want) {
+                val n = res[i]
+                if (n.type == PodShot.FULL && n.tag != "break" && camOf[n.main] != camOf[s.main] || n.why == "reply" || n.why == "offcam") break
+                if (n.end <= want + 1.2 || (n.type == PodShot.FULL && camOf[n.main] == camOf[s.main])) { s.end = n.end; res.removeAt(i); continue }
+                s.end = want; n.start = want
+            }
+        }
+        return res
+    }
+
+    /**
+     * ١٣. أول الحلقة وآخرها لقطة للكل. [x0] و[x1] = أول وآخر إشي ظاهر بعد القص.
+     * إذا أول (أو آخر) لقطة قصيرة ما بنلمسها: صاحبها أولى.
+     */
+    fun ends(list: List<PodShot>, an: PodAnalysis, camOf: IntArray, hasWide: Boolean, cfg: Cfg, x0: Double, x1: Double): MutableList<PodShot> {
+        val cam = camOf.indices.filter { camOf[it] >= 0 && it < an.active.size }.distinctBy { camOf[it] }
+        val res = list.sortedBy { it.start }.map { it.copy() }.toMutableList()
+        if (!cfg.ends || cam.size < 2 || x1 - x0 < 20.0) return res
+        val k = Talk(an, camOf, cam)
+        val f = res.firstOrNull { it.end > x0 + 0.05 } ?: return res
+        if (f.type == PodShot.FULL && f.end - x0 >= OPEN + cfg.minShot) everyone(k, hasWide, cfg, f.start, x0 + OPEN, "open")?.let { o -> f.start = o.end; res.add(res.indexOf(f), o) }
+        val l = res.lastOrNull { it.start < x1 - 0.05 } ?: return res
+        if (l.type == PodShot.FULL && x1 - l.start >= CLOSE + cfg.minShot) everyone(k, hasWide, cfg, x1 - CLOSE, l.end, "close")?.let { o -> l.end = o.start; res.add(res.indexOf(l) + 1, o) }
+        return res
+    }
+    /**
+     * الاسم مرة وحدة لكل شخص: بأول لقطة إله بتكفي ليبين الاسم كامل ([secs])، وإذا كلهم أقصر فبأطول وحدة.
+     * [kept] = الأجزاء اللي بتضل بعد القص.
+     */
+    fun nameShots(shots: List<PodShot>, kept: List<DoubleArray>, secs: Double): Set<Int> {
+        // الاسم بيبلش مع اللقطة: بنحسب أول جزء ظاهر من بدايتها
+        fun seen(s: PodShot) = kept.sumOf { max(0.0, min(it[1], s.end) - max(it[0], s.start)) }
+        val by = shots.withIndex().filter { (it.value.type == PodShot.FULL || it.value.type == PodShot.PIP) && seen(it.value) > 0.08 }.groupBy { it.value.main }
+        return by.values.mapNotNull { l -> (l.firstOrNull { seen(it.value) >= secs } ?: l.maxByOrNull { seen(it.value) })?.index }.toSet()
+    }
+
+    private const val OPEN = 2.5
+    private const val CLOSE = 3.0
 
     /** لقطات ورا بعض لنفس الكاميرا (حتى لو شخص ثاني على نفس الكاميرا) = لقطة وحدة */
     private fun merge(list: List<PodShot>): MutableList<PodShot> {

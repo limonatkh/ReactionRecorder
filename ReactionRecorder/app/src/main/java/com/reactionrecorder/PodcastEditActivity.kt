@@ -706,6 +706,14 @@ class PodcastEditActivity : BaseActivity() {
         val st = pp.st
         val rule = when {
             sh.tag == "manual" -> tx("✋ لقطة حطيتها بإيدك — بتغلب القالب.", "✋ A shot you placed by hand — it overrides the template.")
+            sh.why == "reply" -> tx("💬 جملة قصيرة والثاني ساكت عشانها → لقطة قصيرة على ${nm(sh.main)}.", "💬 A short line while the other was quiet → a short shot of ${nm(sh.main)}.")
+            sh.why == "solo" -> tx("🔀 لقطة مشتركة طويلة → كل ١٢ ث لقطة على الأقوى حكي، وبترجع.", "🔀 A long shared shot → every 12 s a shot of the strongest talker, then back.")
+            sh.why == "break-all" -> tx("👥 كلام طويل → كل ٣ دقايق تقريبًا لقطة للكل.", "👥 Long talk → everyone about every 3 minutes.")
+            sh.why == "think" -> tx("💭 سؤال وبعده سكوت → الكاميرا على ${nm(sh.main)} وهو بيفكر، قبل ما يجاوب.", "💭 A question, then silence → on ${nm(sh.main)} thinking, before the answer.")
+            sh.why == "group" -> tx("👥 ثلاثة وأكثر بيحكوا مع بعض، ضحكة جماعية، أو ردود سريعة → الكل.", "👥 Three or more at once, a group laugh, or quick replies → everyone.")
+            sh.why == "offcam" -> tx("🎙 اللي بيحكي ما إله كاميرا → الكل بدل واحد ساكت.", "🎙 The talker has no camera → everyone instead of one silent person.")
+            sh.why == "open" -> tx("▶ أول الحلقة (خيار ٧): لقطة للكل.", "▶ Opening (option 7): everyone.")
+            sh.why == "close" -> tx("⏹ آخر الحلقة (خيار ٧): لقطة للكل.", "⏹ Closing (option 7): everyone.")
             sh.tag == "break" -> tx("⏸ كسر الملل (خيار ٥): لقطة على المستمع بالكلام الطويل.", "⏸ Break monotony (option 5): a cutaway to the listener in long talk.")
             sh.tag == "short" -> tx("💬 تعليق قصير (خيار ٣): مربع صغير فوق اللي بيحكي.", "💬 Short comment (option 3): a small box over the talker.")
             sh.why == "start" -> tx("▶ أول لقطة: على اللي بيحكي ببداية الفيديو (وبتطوّل حسب خيار ٦ «أول ظهور»).", "▶ First shot: on whoever talks at the start (held longer by option 6).")
@@ -772,7 +780,7 @@ class PodcastEditActivity : BaseActivity() {
         fun nm(i: Int) = st.people.getOrNull(i)?.name ?: tx("؟", "?")
         return when (s.type) {
             PodShot.FULL -> tx("${nm(s.main)} بملء الشاشة", "${nm(s.main)} full screen") + when (s.tag) {
-                "reaction" -> tx(" (رد فعل)", " (reaction)"); "zoom" -> tx(" (تقريب لكسر الملل)", " (punch-in)"); "break" -> tx(" (لقطة لكسر الملل)", " (cutaway)"); else -> "" }
+                "reaction" -> tx(" (رد فعل)", " (reaction)"); "zoom" -> tx(" (تقريب لكسر الملل)", " (punch-in)"); "break" -> when (s.why) { "reply" -> tx(" (جملة قصيرة)", " (short line)"); "solo" -> tx(" (وسط النقاش)", " (within the debate)"); else -> tx(" (لقطة لكسر الملل)", " (cutaway)") }; else -> "" }
             PodShot.PIP -> tx("${nm(s.main)} + مربع عائم ${s.others.joinToString { nm(it) }}", "${nm(s.main)} + floating box ${s.others.joinToString { nm(it) }}")
             PodShot.MULTI -> tx("مشتركة: ", "Shared: ") + s.others.joinToString { nm(it) }
             else -> tx("الكاميرا العامة", "Wide camera")
@@ -1582,10 +1590,11 @@ class PodcastEditActivity : BaseActivity() {
         rows += Triple(tx("١ سرعة التقليب", "1 Cutting pace"), when (st.intensity) { "calm" -> tx("هادئ — أقل لقطة ٢٫٥ ث", "calm — min shot 2.5 s"); "lively" -> tx("سريع — أقل لقطة ١٫٢ ث", "lively — min shot 1.2 s"); else -> tx("متوسط — أقل لقطة ١٫٨ ث", "balanced — min shot 1.8 s") }, from)
         val after = if (st.overlap !in setOf("both", "split", "wide", "switch") || st.ovAfter < 0.5f) "" else tx(" · بعد ${st.ovAfter.toInt()} ث", " · after ${st.ovAfter.toInt()} s")
         rows += Triple(tx("٢ لما اثنين يحكوا مع بعض", "2 When two talk at once"), when (st.overlap) { "both", "split" -> tx("الاثنين مع بعض (تقسيم)", "both together (split)"); "wide" -> tx("الكاميرا العامة", "the wide camera"); "switch" -> tx("بتنتقل على اللي دخل", "goes to the one who came in"); else -> tx("بتضل على اللي كان (بلا تقسيم)", "stays on who it was (no split)") } + after, from)
-        rows += Triple(tx("٣ التعليقات القصيرة", "3 Short comments"), if (st.pip) tx("مربع صغير فوق اللي بيحكي", "small box over the talker") else tx("ما بتقلب الكاميرا", "never move the camera"), from)
+        rows += Triple(tx("٣ التعليقات القصيرة", "3 Short comments"), if (st.pip) tx("مربع صغير فوق اللي بيحكي", "small box over the talker") else tx("«آه»: ما بتقلب · جواب لحاله: لقطة قصيرة", "“uh-huh”: no cut · a reply on its own: a short shot"), from)
         rows += Triple(tx("٤ الكادر", "4 Framing"), if (tp.follow) tx("بيلحق الوجوه (زوم وتقريب)", "follows faces (zoom & push-in)") else tx("ثابت — متل ما انصوّر", "still — as recorded"), from)
         rows += Triple(tx("٥ كسر الملل", "5 Break monotony"), if (st.brk > 0) tx("لقطة ${String.format(Locale.US, "%.1f", st.brkLen)} ث على المستمع كل ${st.brk} ث", "${String.format(Locale.US, "%.1f", st.brkLen)} s on the listener every ${st.brk} s") else off, from)
         rows += Triple(tx("٦ أول ظهور", "6 First appearance"), if (st.firstHold > 0f) "${st.firstHold} ث" else off, from)
+        rows += Triple(tx("٧ أول الحلقة وآخرها", "7 Opening & closing"), if (st.ends) tx("لقطة للكل", "everyone") else off, from)
         rows += Triple(tx("الانتقال", "Transition"), when (tp.trans) { "fade" -> tx("تلاشي", "fade"); "flash" -> tx("ومضة", "flash"); "zoom" -> tx("تكبير", "zoom"); else -> tx("قطع", "cut") }, from)
         return rows
     }

@@ -94,6 +94,8 @@ class ProjSettings {
     var bridge = 3f
     /** أول ظهور لكل شخص ببداية الفيديو: الكاميرا بتضل عليه هالقد ثواني حتى لو غيره حكى (عشان اسمه ينكتب وينقرا). 0 = بدون */
     var firstHold = 5f
+    /** لقطة للكل بأول الحلقة وآخرها */
+    var ends = true
     /** لما اثنين يحكوا مع بعض: split = الشاشة بتنقسم / stay = بتضل على اللي كان / talker = بتلحق اللي حكيه أكثر / alternate = بتبدّل بينهم */
     /** smart = المونتاج الذكي بكل خياراته / speaker = كاميرا اللي بيحكي بس (ولا مربع ولا تقسيم ولا زوم) */
     var cutMode = "smart"
@@ -124,7 +126,7 @@ class ProjSettings {
         .put("hl", highlight).put("to", titleOn).put("ts", titleSecs.toDouble()).put("or", orient).put("h", height)
         .put("tl", targetLen.toDouble()).put("fc", faces)
         .put("fr", frame).put("fl", fill).put("pp", pip).put("pn", pinned.joinToString(","))
-        .put("gl", glow).put("ff", flipFill).put("ls", liveSwitch).put("tp", tpl).put("ov", ov.joinToString(",")).put("lay", layout).put("brk", brk).put("brkTo", brkTo).put("brkLen", brkLen.toDouble()).put("brkVar", brkVar).put("shM", shortMode).put("shS", shortStyle).put("hold", holdAfter.toDouble()).put("brg", bridge.toDouble()).put("fH", firstHold.toDouble()).put("cut", cutMode).put("take", takeSec.toDouble()).put("ovl", overlap).put("ovS", ovSwitch.toDouble()).put("ovA", ovAfter.toDouble()).put("ovM", ovMax.toDouble()).put("pSh", pipShare.toDouble()).put("stk", stackReel).put("minT", minTalk.toDouble()).put("wa", wideAfter.toDouble()).put("sv", sv)
+        .put("gl", glow).put("ff", flipFill).put("ls", liveSwitch).put("tp", tpl).put("ov", ov.joinToString(",")).put("lay", layout).put("brk", brk).put("brkTo", brkTo).put("brkLen", brkLen.toDouble()).put("brkVar", brkVar).put("shM", shortMode).put("shS", shortStyle).put("hold", holdAfter.toDouble()).put("brg", bridge.toDouble()).put("fH", firstHold.toDouble()).put("en", ends).put("cut", cutMode).put("take", takeSec.toDouble()).put("ovl", overlap).put("ovS", ovSwitch.toDouble()).put("ovA", ovAfter.toDouble()).put("ovM", ovMax.toDouble()).put("pSh", pipShare.toDouble()).put("stk", stackReel).put("minT", minTalk.toDouble()).put("wa", wideAfter.toDouble()).put("sv", sv)
 
     fun copy(): ProjSettings = fromJson(toJson())
 
@@ -164,7 +166,7 @@ class ProjSettings {
             s.brkTo = o.optString("brkTo", "auto")
             s.brkLen = o.optDouble("brkLen", 2.5).toFloat()
             s.brkVar = o.optBoolean("brkVar", true)
-            s.shortMode = o.optString("shM", "show"); s.shortStyle = o.optString("shS", "mix").let { if (it == "auto") "mix" else it }; s.bridge = o.optDouble("brg", 3.0).toFloat(); s.firstHold = o.optDouble("fH", 5.0).toFloat(); s.cutMode = o.optString("cut", "smart"); s.takeSec = o.optDouble("take", 1.5).toFloat(); s.overlap = o.optString("ovl", "split"); s.ovSwitch = o.optDouble("ovS", 2.0).toFloat(); s.ovAfter = o.optDouble("ovA", 0.0).toFloat(); s.ovMax = o.optDouble("ovM", 0.0).toFloat(); s.pipShare = o.optDouble("pSh", 0.3).toFloat(); s.stackReel = o.optBoolean("stk", true)
+            s.shortMode = o.optString("shM", "show"); s.shortStyle = o.optString("shS", "mix").let { if (it == "auto") "mix" else it }; s.bridge = o.optDouble("brg", 3.0).toFloat(); s.firstHold = o.optDouble("fH", 5.0).toFloat(); s.ends = o.optBoolean("en", true); s.cutMode = o.optString("cut", "smart"); s.takeSec = o.optDouble("take", 1.5).toFloat(); s.overlap = o.optString("ovl", "split"); s.ovSwitch = o.optDouble("ovS", 2.0).toFloat(); s.ovAfter = o.optDouble("ovA", 0.0).toFloat(); s.ovMax = o.optDouble("ovM", 0.0).toFloat(); s.pipShare = o.optDouble("pSh", 0.3).toFloat(); s.stackReel = o.optBoolean("stk", true)
             s.holdAfter = o.optDouble("hold", 2.5).toFloat(); s.minTalk = o.optDouble("minT", 1.0).toFloat()
             s.wideAfter = o.optDouble("wa", 0.0).toFloat()
             s.sv = o.optInt("sv", 0)

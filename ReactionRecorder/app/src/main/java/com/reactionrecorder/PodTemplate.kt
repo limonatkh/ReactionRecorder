@@ -45,6 +45,8 @@ class PodTemplate {
     /** إذا المربع/اللقطة رح تختفي وترجع خلال هالمدة (ثواني) بتضل ظاهرة */
     var bridge = 3f
     var firstHold = 5f
+    /** لقطة للكل بأول الحلقة وآخرها */
+    var ends = true
     var cutMode = "smart"
     /** شكل خاص دوري: كل [lookEvery] دقيقة، كل كاميرا بتطلع [lookShots] لقطة بشكل خاص (raw = الكاميرا زي ما هي / crop = قصّك)، وبعدين بيرجع العادي. 0 = مطفي */
     var lookEvery = 0f
@@ -209,7 +211,7 @@ class PodTemplate {
         .put("lay", layout).put("brk", breakEvery).put("brkTo", breakTo).put("brkLen", breakLen.toDouble()).put("wa", wideAfter.toDouble())
         .put("style", style).put("frame", frame).put("fill", fill).put("flip", flipFill).put("zm", zoomMode).put("push", pushIn).put("fol", follow).put("zx", zoomMax.toDouble())
         .put("faces", faces).put("sil", silence).put("cap", captions).put("hl", highlight).put("title", titleOn)
-        .put("brkVar", breakVar).put("shM", shortMode).put("shS", shortStyle).put("hold", holdAfter.toDouble()).put("brg", bridge.toDouble()).put("fH", firstHold.toDouble()).put("cut", cutMode).put("lkE", lookEvery.toDouble()).put("lkN", lookShots).put("lkM", lookMode).put("take", takeSec.toDouble()).put("ovl", overlap).put("ovS", ovSwitch.toDouble()).put("ovA", ovAfter.toDouble()).put("ovM", ovMax.toDouble()).put("pSh", pipShare.toDouble()).put("minT", minTalk.toDouble()).put("pAsp", pipAspect).put("capStyle", capStyle).put("capHi", capHi).put("punch", punch).put("punchAmt", punchAmt.toDouble())
+        .put("brkVar", breakVar).put("shM", shortMode).put("shS", shortStyle).put("hold", holdAfter.toDouble()).put("brg", bridge.toDouble()).put("fH", firstHold.toDouble()).put("en", ends).put("cut", cutMode).put("lkE", lookEvery.toDouble()).put("lkN", lookShots).put("lkM", lookMode).put("take", takeSec.toDouble()).put("ovl", overlap).put("ovS", ovSwitch.toDouble()).put("ovA", ovAfter.toDouble()).put("ovM", ovMax.toDouble()).put("pSh", pipShare.toDouble()).put("minT", minTalk.toDouble()).put("pAsp", pipAspect).put("capStyle", capStyle).put("capHi", capHi).put("punch", punch).put("punchAmt", punchAmt.toDouble())
         .put("trans", trans).put("progress", progress).put("hook", hookStyle).put("hPos", hookPos).put("hAlign", hookAlign).put("hSecs", hookSecs.toDouble()).put("hX", hookX.toDouble()).put("hY", hookY.toDouble()).put("hZ", hookSize.toDouble())
         .put("cX", capX.toDouble()).put("cY", capY.toDouble()).put("nX", nameX.toDouble()).put("nY", nameY.toDouble()).put("nZ", nameSize.toDouble()).put("hIn", hookIn).put("hOut", hookOut)
         .put("hC", hookColor).put("hBg", hookBg).put("font", font).put("fitBg", fitBg).put("bgImg", bgImage).put("items", JSONArray().also { a -> for (i in items) a.put(i.toJson()) })
@@ -234,7 +236,7 @@ class PodTemplate {
             silence = o.optString("sil", silence); captions = o.optBoolean("cap", captions); highlight = o.optBoolean("hl", highlight); titleOn = o.optBoolean("title", titleOn)
             pipFace = o.optBoolean("pFace", pipFace); faceZoom = o.optDouble("fZoom", faceZoom.toDouble()).toFloat()
             faceAspect = o.optString("fAsp", faceAspect); avoidFace = o.optBoolean("avoid", avoidFace)
-            shortMode = o.optString("shM", shortMode); shortStyle = o.optString("shS", shortStyle).let { if (it == "auto") "mix" else it }; bridge = o.optDouble("brg", bridge.toDouble()).toFloat(); firstHold = o.optDouble("fH", firstHold.toDouble()).toFloat(); cutMode = o.optString("cut", cutMode); lookEvery = o.optDouble("lkE", lookEvery.toDouble()).toFloat(); lookShots = o.optInt("lkN", lookShots); lookMode = o.optString("lkM", lookMode); takeSec = o.optDouble("take", takeSec.toDouble()).toFloat(); overlap = o.optString("ovl", overlap); ovSwitch = o.optDouble("ovS", ovSwitch.toDouble()).toFloat(); ovAfter = o.optDouble("ovA", ovAfter.toDouble()).toFloat(); ovMax = o.optDouble("ovM", ovMax.toDouble()).toFloat(); pipShare = o.optDouble("pSh", pipShare.toDouble()).toFloat(); holdAfter = o.optDouble("hold", holdAfter.toDouble()).toFloat()
+            shortMode = o.optString("shM", shortMode); shortStyle = o.optString("shS", shortStyle).let { if (it == "auto") "mix" else it }; bridge = o.optDouble("brg", bridge.toDouble()).toFloat(); firstHold = o.optDouble("fH", firstHold.toDouble()).toFloat(); ends = o.optBoolean("en", ends); cutMode = o.optString("cut", cutMode); lookEvery = o.optDouble("lkE", lookEvery.toDouble()).toFloat(); lookShots = o.optInt("lkN", lookShots); lookMode = o.optString("lkM", lookMode); takeSec = o.optDouble("take", takeSec.toDouble()).toFloat(); overlap = o.optString("ovl", overlap); ovSwitch = o.optDouble("ovS", ovSwitch.toDouble()).toFloat(); ovAfter = o.optDouble("ovA", ovAfter.toDouble()).toFloat(); ovMax = o.optDouble("ovM", ovMax.toDouble()).toFloat(); pipShare = o.optDouble("pSh", pipShare.toDouble()).toFloat(); holdAfter = o.optDouble("hold", holdAfter.toDouble()).toFloat()
             minTalk = o.optDouble("minT", minTalk.toDouble()).toFloat(); pipAspect = o.optString("pAsp", pipAspect)
             breakVar = o.optBoolean("brkVar", breakVar); capStyle = o.optString("capStyle", capStyle); capHi = o.optInt("capHi", capHi)
             punch = o.optString("punch", punch); punchAmt = o.optDouble("punchAmt", punchAmt.toDouble()).toFloat()
@@ -266,26 +268,26 @@ class PodTemplate {
 
         /** قوالب جاهزة (ما بتنحذف؛ بتقدر تعمل منها نسخة وتعدّلها) */
         fun builtIns(): List<PodTemplate> = listOf(
-            PodTemplate().apply { id = "default"; name = tx("افتراضي", "Default"); builtIn = true },
+            PodTemplate().apply { id = "default"; name = tx("افتراضي", "Default"); builtIn = true; breakEvery = 45 },
             PodTemplate().apply {
                 id = "bi_circle"; name = tx("دائري بالتناوب", "Alternating circles"); builtIn = true
-                pipShape = "alternate"; pipPlace = "alternate"; pipAnim = "zoom"; glow = true; pipBorder = 0.008f; names = "first"
+                pipShape = "alternate"; pipPlace = "alternate"; pipAnim = "zoom"; glow = true; pipBorder = 0.008f; names = "first"; breakEvery = 45
             },
             PodTemplate().apply {
                 id = "bi_split"; name = tx("كلاسيكي مقسوم", "Classic split"); builtIn = true
-                pip = false; intensity = "calm"; fade = true; gap = 0.008f; gapColor = 0xFF121316.toInt(); names = "switch"; namePos = "bc"
+                pip = false; intensity = "calm"; fade = true; gap = 0.008f; gapColor = 0xFF121316.toInt(); names = "switch"; namePos = "bc"; breakEvery = 60
             },
             PodTemplate().apply {
                 id = "bi_lively"; name = tx("حيوي مربعات", "Lively boxes"); builtIn = true
-                intensity = "lively"; multi = "boxes"; pipPlace = "person"; pipAnim = "slide"; pipShape = "rounded"; pipRadius = 0.2f; glow = true; glowColor = 0xFF3D8BFF.toInt()
+                intensity = "lively"; multi = "boxes"; pipPlace = "person"; pipAnim = "slide"; pipShape = "rounded"; pipRadius = 0.2f; glow = true; glowColor = 0xFF3D8BFF.toInt(); breakEvery = 45
             },
             PodTemplate().apply {
                 id = "bi_face"; name = tx("مربع على الوجه", "Face box"); builtIn = true
-                pipFace = true; avoidFace = true; pipShape = "rounded"; pipRadius = 0.16f; faces = true; breakEvery = 40; breakTo = "auto"; names = "first"
+                pipFace = true; avoidFace = true; pipShape = "rounded"; pipRadius = 0.16f; faces = true; breakEvery = 45; breakTo = "auto"; names = "first"
             },
             PodTemplate().apply {
                 id = "bi_elegant"; name = tx("بودكاست أنيق (اسم وعنوان)", "Elegant podcast (name & title)"); builtIn = true
-                intensity = "calm"; faces = true; pipShape = "rounded"; pipRadius = 0.16f; avoidFace = true; names = "first"
+                intensity = "calm"; faces = true; pipShape = "rounded"; pipRadius = 0.16f; avoidFace = true; names = "first"; breakEvery = 60
                 titleOn = true; hookStyle = "lines"; hookPos = "middle"; hookAlign = "start"; hookSecs = 4f; hookIn = "wipe"; hookOut = "fade"
                 hookColor = 0xFF111111.toInt(); hookBg = 0xFFFFD54F.toInt(); font = "tajawal"
                 items = TplDefaults.allItems().filter { it.text == "{channel}" || it.text == "{series}" }.toMutableList()
@@ -462,9 +464,9 @@ object TemplateStore {
 
     /** مفاتيح الإعدادات اللي بتيجي من القالب (لو عدّلتها بالمشروع بتنحفظ بـ st.ov وما بيغيرها القالب) */
     val KEYS = listOf("intensity", "pip", "fade", "glow", "capSize", "orient", "layout", "brk", "short", "wideAfter", "style", "frame", "fill",
-        "flipFill", "zoomMode", "zoomMax", "faces", "silence", "captions", "highlight", "titleOn", "overlap", "cut")
+        "flipFill", "zoomMode", "zoomMax", "faces", "silence", "captions", "highlight", "titleOn", "overlap", "cut", "ends")
     /** هدول بيغيروا اللقطات (لازم إعادة توليد) */
-    private val PACING = setOf("intensity", "pip", "layout", "brk", "short", "wideAfter", "style", "silence", "zoomMode", "zoomMax", "overlap", "cut")
+    private val PACING = setOf("intensity", "pip", "layout", "brk", "short", "wideAfter", "style", "silence", "zoomMode", "zoomMax", "overlap", "cut", "ends")
 
     /** المفاتيح اللي تغيّرت بين نسختين من القالب */
     fun changedKeys(a: PodTemplate, b: PodTemplate): List<String> = KEYS.filter { tplVal(a, it) != tplVal(b, it) }
@@ -474,14 +476,14 @@ object TemplateStore {
         "intensity" -> t.intensity; "pip" -> t.pip; "fade" -> (t.fade || t.trans == "fade"); "glow" -> t.glow; "capSize" -> t.capSize; "orient" -> t.orient
         "layout" -> t.layout; "brk" -> "${t.breakEvery}|${t.breakTo}|${t.breakLen}|${t.breakVar}"; "short" -> "${t.shortMode}|${t.shortStyle}|${t.holdAfter}|${t.minTalk}|${t.bridge}|${t.pipShare}|${t.firstHold}"; "wideAfter" -> t.wideAfter; "style" -> t.style
         "frame" -> t.frame; "fill" -> t.fill; "flipFill" -> t.flipFill; "zoomMode" -> t.zoomMode; "zoomMax" -> t.zoomMax; "faces" -> t.faces || t.pipFace || t.avoidFace
-        "silence" -> t.silence; "captions" -> t.captions; "highlight" -> t.highlight; "overlap" -> "${t.overlap}|${t.ovSwitch}|${t.ovMax}|${t.ovAfter}"; "cut" -> "${t.cutMode}|${t.takeSec}"; else -> t.titleOn
+        "silence" -> t.silence; "captions" -> t.captions; "highlight" -> t.highlight; "overlap" -> "${t.overlap}|${t.ovSwitch}|${t.ovMax}|${t.ovAfter}"; "cut" -> "${t.cutMode}|${t.takeSec}"; "ends" -> t.ends; else -> t.titleOn
     }
 
     private fun stVal(st: ProjSettings, k: String): Any = when (k) {
         "intensity" -> st.intensity; "pip" -> st.pip; "fade" -> st.fade; "glow" -> st.glow; "capSize" -> st.capSize; "orient" -> st.orient
         "layout" -> st.layout; "brk" -> "${st.brk}|${st.brkTo}|${st.brkLen}|${st.brkVar}"; "short" -> "${st.shortMode}|${st.shortStyle}|${st.holdAfter}|${st.minTalk}|${st.bridge}|${st.pipShare}|${st.firstHold}"; "wideAfter" -> st.wideAfter; "style" -> st.style
         "frame" -> st.frame; "fill" -> st.fill; "flipFill" -> st.flipFill; "zoomMode" -> st.zoomMode; "zoomMax" -> st.zoomMax; "faces" -> st.faces
-        "silence" -> st.silence; "captions" -> st.captions; "highlight" -> st.highlight; "overlap" -> "${st.overlap}|${st.ovSwitch}|${st.ovMax}|${st.ovAfter}"; "cut" -> "${st.cutMode}|${st.takeSec}"; else -> st.titleOn
+        "silence" -> st.silence; "captions" -> st.captions; "highlight" -> st.highlight; "overlap" -> "${st.overlap}|${st.ovSwitch}|${st.ovMax}|${st.ovAfter}"; "cut" -> "${st.cutMode}|${st.takeSec}"; "ends" -> st.ends; else -> st.titleOn
     }
 
     private fun put(t: PodTemplate, st: ProjSettings, k: String) {
@@ -496,6 +498,7 @@ object TemplateStore {
             "highlight" -> st.highlight = t.highlight; "titleOn" -> st.titleOn = t.titleOn
             "overlap" -> { st.overlap = t.overlap; st.ovSwitch = t.ovSwitch; st.ovMax = t.ovMax; st.ovAfter = t.ovAfter }
             "cut" -> { st.cutMode = t.cutMode; st.takeSec = t.takeSec }
+            "ends" -> st.ends = t.ends
         }
     }
 
@@ -538,7 +541,7 @@ object TemplateStore {
         "style" -> tx("طبيعة الحوار", "Conversation type"); "frame" -> tx("الكادر", "Framing"); "fill" -> tx("غياب الفيديو", "Missing video")
         "flipFill" -> tx("قلب الكاميرا", "Camera flip"); "zoomMode" -> tx("الزوم", "Zoom"); "zoomMax" -> tx("أقصى زوم", "Max zoom")
         "faces" -> tx("تتبع الوجه", "Face tracking"); "silence" -> tx("قص الصمت", "Silence cuts"); "captions" -> tx("الكتابة", "Captions")
-        "highlight" -> tx("تمييز الكلمات", "Highlight"); "overlap" -> tx("لما يحكوا مع بعض", "Talking together"); "cut" -> tx("طريقة المونتاج", "Edit mode"); else -> tx("العنوان", "Title")
+        "highlight" -> tx("تمييز الكلمات", "Highlight"); "overlap" -> tx("لما يحكوا مع بعض", "Talking together"); "cut" -> tx("طريقة المونتاج", "Edit mode"); "ends" -> tx("أول الحلقة وآخرها", "Opening & closing"); else -> tx("العنوان", "Title")
     }
 
     /** العكس: إعدادات المشروع (اللي غيّرتها بإيدك) بتنحط بالقالب */
@@ -553,6 +556,7 @@ object TemplateStore {
             "silence" -> t.silence = st.silence; "captions" -> t.captions = st.captions; "highlight" -> t.highlight = st.highlight; "titleOn" -> t.titleOn = st.titleOn
             "overlap" -> { t.overlap = st.overlap; t.ovSwitch = st.ovSwitch; t.ovMax = st.ovMax; t.ovAfter = st.ovAfter }
             "cut" -> { t.cutMode = st.cutMode; t.takeSec = st.takeSec }
+            "ends" -> t.ends = st.ends
         }
     }
 

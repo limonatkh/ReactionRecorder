@@ -63,10 +63,10 @@ object PodStudio {
         return PodPlan.plan(d.an, camOf, hasWide, PodPlan.Cfg.of(st), a, b)
     }
 
-    const val PLAN_VER = 2
+    const val PLAN_VER = 3
 
     /** إعدادات المونتاج اللي بتيجي من القالب بس (ما في إلها تعديل جوّا المشروع) */
-    private val PLAN_KEYS = setOf("intensity", "overlap", "pip", "brk", "short", "cut", "layout", "zoomMode", "zoomMax", "faces", "wideAfter", "style", "fade")
+    private val PLAN_KEYS = setOf("intensity", "overlap", "pip", "brk", "short", "cut", "layout", "zoomMode", "zoomMax", "faces", "wideAfter", "style", "fade", "ends")
 
     /** يطابق إعدادات المشروع مع قالبه؛ true = لازم إعادة توليد اللقطات */
     fun syncTpl(ctx: Context, p: PodProject): Boolean {
@@ -215,7 +215,15 @@ object PodStudio {
         val r0 = ra ?: a
         val r1 = rb ?: b
         val eff = effective(d, p)
-        val fresh = vlogShots(d, p, a, b) ?: planShots(d, eff, a, b, d.setup.wides.isNotEmpty())
+        val wide = d.setup.wides.isNotEmpty()
+        val fresh = vlogShots(d, p, a, b) ?: planShots(d, eff, a, b, wide).let { l ->
+            if (p.kind != PodProject.EPISODE || d.setup.vlog || eff.layout == "grid") l
+            else {
+                // أول وآخر إشي ظاهر فعلًا (بعد قص البداية السودا والإيقافات)
+                val kept = PodEngine.keepSegments(a, b, p.cuts)
+                PodPlan.ends(l, d.an, PodPlan.camOf(d.setup) { d.hasCam(it) }, wide, PodPlan.Cfg.of(eff), kept.firstOrNull()?.get(0) ?: a, kept.lastOrNull()?.get(1) ?: b)
+            }
+        }
         p.shots = if (p.shots.isEmpty()) fresh else PodEngine.regenerate(p.shots, fresh, a, b, ra, rb)
         for (x in p.shots) x.unfloat()
         if (p.kind == PodProject.REEL) {
@@ -459,13 +467,7 @@ object PodStudio {
         }
         // الأسماء «أول مرة»: نفس اللقطات اللي بيطلع فيها الاسم بالفيديو الكامل (المعاينة من النص ما بتطلّع اسم مش موجود بالكامل)
         val nameShots = if (tpl.names == "first") {
-            val full = keepSegs(d, p); val seen = HashSet<Int>(); val r = HashSet<Int>()
-            for ((i, sh) in shots.withIndex()) {
-                if (sh.type != PodShot.FULL && sh.type != PodShot.PIP) continue
-                if (full.none { it[1] > sh.start + 0.04 && it[0] < sh.end - 0.04 }) continue
-                if (seen.add(sh.main)) r.add(i)
-            }
-            r
+            PodPlan.nameShots(shots, keepSegs(d, p), tpl.nameSecs.toDouble())
         } else null
         val faces = HashMap<String, FaceTrack>()
         val pipFaces = HashMap<String, FaceTrack>()

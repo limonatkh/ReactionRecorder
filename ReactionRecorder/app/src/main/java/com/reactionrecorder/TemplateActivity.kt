@@ -701,7 +701,7 @@ class TemplateEditActivity : BaseActivity() {
         tabBar()
 
         // ── الإيقاع
-        // ── المونتاج: منهج واحد، ٦ خيارات بس. كل خيار بقانون واحد واضح، وما في خيار بيلغي ثاني.
+        // ── المونتاج: منهج واحد، ٧ خيارات بس. كل خيار بقانون واحد واضح، وما في خيار بيلغي ثاني.
         val p = sec("tpl_pace", tx("المونتاج", "The edit"), when (t.intensity) { "calm" -> tx("هادئ", "Calm"); "lively" -> tx("سريع", "Fast"); else -> tx("متوازن", "Balanced") })
         label(p, tx("١ · سرعة تقليب الكاميرا", "1 · How fast the camera switches"))
         chips(p, listOf("calm" to tx("هادئ\nبعد ١٫٨ ث حكي", "Calm\nafter 1.8 s"), "balanced" to tx("متوازن\nبعد ١٫٢ ث", "Balanced\nafter 1.2 s"), "lively" to tx("سريع\nبعد ٠٫٨ ث", "Fast\nafter 0.8 s")), t.intensity) { t.intensity = it }
@@ -718,26 +718,32 @@ class TemplateEditActivity : BaseActivity() {
         }
         val after = if (ovNow == "stay" || t.ovAfter < 0.5f) "" else tx(" (بعد ${t.ovAfter.toInt()} ث من حكيهم مع بعض؛ قبلها بتضل على اللي كان)", " (after ${t.ovAfter.toInt()} s of talking together; until then it stays)")
         note(p, when (ovNow) {
-            "both" -> tx("الشاشة بتنقسم للكاميرتين اللي بيحكوا بس (شكل التقسيم بتبويب الشكل)", "The screen splits for the two cameras that are talking only (split look in the Look tab)") + after + tx(". لما واحد يسكت بترجع عليه لحاله.", ". When one stops, it goes back to a single camera.")
+            "both" -> tx("الشاشة بتنقسم للكاميرتين اللي بيحكوا بس (شكل التقسيم بتبويب الشكل)", "The screen splits for the two cameras that are talking only (split look in the Look tab)") + after + tx(". لما واحد يسكت بترجع عليه لحاله. ثلاثة وأكثر مع بعض: الكاميرا العامة، وإذا ما في فالكل. وإذا طوّلوا: كل ١٢ ث لقطة على الأقوى حكي.", ". When one stops, it goes back to a single camera. Three or more at once: the wide camera, or everyone if there is none. If it goes on: a shot of the strongest talker every 12 s.")
             "switch" -> tx("الكاميرا بتروح على اللي قاطع/دخل على الحكي وبتضل عليه — مرة وحدة لكل نقاش، ما بتقلب رايح جاي", "The camera goes to the one who cut in and stays — once per exchange, no back-and-forth") + after + "."
             "wide" -> tx("الكاميرا العامة إذا موجودة بالتصوير، وإذا مش موجودة: الاثنين مع بعض", "The wide camera if there is one in the shoot; otherwise both together") + after + "."
             else -> tx("ما في تقسيم أبدًا. الكاميرا بتضل على اللي كان بالشاشة لحد ما واحد منهم ياخد الدور لحاله.", "Never splits. The camera stays on whoever was on screen until one of them clearly takes the floor.")
         })
-        label(p, tx("٣ · التعليقات القصيرة (آه، صح، ضحكة)", "3 · Short comments (uh-huh, right, a laugh)"))
-        note(p, tx("ما بتقلب الكاميرا عليها (ما في مربعات عائمة بالبرنامج).", "They don't move the camera (no floating boxes in the app)."))
+        label(p, tx("٣ · الكلام القصير", "3 · Short talk"))
+        note(p, tx("«آه، صح» وضحكة سريعة: الكاميرا ما بتقلب. جواب أو سؤال قصير والثاني ساكت عشانه: لقطة قصيرة على صاحبه. سؤال وبعده سكوت: الكاميرا على اللي رح يجاوب وهو بيفكر. ما في مربعات عائمة.", "“Uh-huh” or a quick laugh: the camera stays. A short answer or question while the other is quiet: a short shot of whoever said it. A question followed by silence: the camera goes to the one about to answer. No floating boxes."))
         label(p, tx("٤ · الكادر", "4 · Framing"))
         chips(p, listOf("0" to tx("الكاميرا زي ما صورت (ثابت)", "As filmed (steady)"), "1" to tx("بيلحق الوجوه ويقرّب", "Follows faces and pushes in")), if (t.follow) "1" else "0") { t.follow = it == "1"; if (it == "1") t.faces = true }
         note(p, tx("«زي ما صورت»: ولا زوم ولا لحاق راس ولا تقريب، الصورة بتعبّي الشاشة متل ما هي. «بيلحق الوجوه»: الكادر بيتحرك مع الوجوه، وبيقرّب شوي شوي على اللي بيحكي بالكاميرا اللي فيها شخصين.", "“As filmed”: no zoom, no head-following, no push-in; the picture fills the screen as it is. “Follows faces”: the frame moves with faces and slowly pushes in on the talker when a camera has two people."))
         label(p, tx("٥ · كسر الملل بالكلام الطويل", "5 · Break monotony in long talk"))
-        chips(p, listOf("0" to tx("مطفي", "Off"), "30" to tx("كل ٣٠ ث", "Every 30 s"), "60" to tx("كل دقيقة", "Every minute"), "90" to tx("كل دقيقة ونص", "Every 1.5 min")), when { t.breakEvery <= 0 -> "0"; t.breakEvery < 45 -> "30"; t.breakEvery < 75 -> "60"; else -> "90" }) { t.breakEvery = it.toInt() }
+        chips(p, listOf("0" to tx("مطفي", "Off"), "30" to tx("كل ٣٠ ث", "Every 30 s"), "45" to tx("كل ٤٥ ث", "Every 45 s"), "60" to tx("كل دقيقة", "Every minute"), "90" to tx("كل دقيقة ونص", "Every 1.5 min")), when { t.breakEvery <= 0 -> "0"; t.breakEvery < 38 -> "30"; t.breakEvery < 53 -> "45"; t.breakEvery < 75 -> "60"; else -> "90" }) { t.breakEvery = it.toInt() }
         if (t.breakEvery > 0) {
             note(p, tx("مدة لقطة كسر الملل:", "Length of the cutaway:"))
             chips(p, listOf("1.5" to tx("١٫٥ ث", "1.5 s"), "2.5" to tx("٢٫٥ ث", "2.5 s"), "4" to tx("٤ ث", "4 s"), "6" to tx("٦ ث", "6 s")),
                 when { t.breakLen < 2f -> "1.5"; t.breakLen < 3.2f -> "2.5"; t.breakLen < 5f -> "4"; else -> "6" }) { t.breakLen = it.toFloat() }
         }
-        note(p, tx("لقطة ${String.format(Locale.US, "%.1f", t.breakLen)} ث على المستمع وهو بيسمع، بس لما حدا بيحكي متواصل أطول من المدة اللي اخترتها.", "A ${String.format(Locale.US, "%.1f", t.breakLen)} s shot of the listener listening, only when someone talks non-stop longer than the interval you chose."))
+        note(p, tx("لقطة ${String.format(Locale.US, "%.1f", t.breakLen)} ث على المستمع وهو بيسمع، بس لما حدا بيحكي متواصل أطول من المدة اللي اخترتها. بتيجي عند وقفة بكلامه، وبتدور على المستمعين. مع ٣ كاميرات وأكثر: كل ٣ دقايق تقريبًا لقطة للكل.", "A ${String.format(Locale.US, "%.1f", t.breakLen)} s shot of the listener listening, only when someone talks non-stop longer than the interval you chose. It lands on a pause and rotates between listeners. With 3+ cameras: everyone about every 3 minutes."))
         label(p, tx("٦ · أول ظهور ببداية الفيديو", "6 · First appearance at the start"))
         slider(p, tx("الكاميرا بتضل عليه (عشان اسمه ينقرا)", "Camera stays on them (so the name reads)"), 0f, 10f, t.firstHold, { if (it < 0.25f) tx("بدون", "Off") else String.format(Locale.US, "%.1f ث", it) }) { t.firstHold = (it * 2).toInt() / 2f }
+        note(p, tx("بتضل عليه حتى لو صار تقسيم بالنص. بس إذا حدا ثاني أخد الحكي، الكاميرا بتروح عليه بوقته.", "It holds even if a split would start. But if someone else takes the floor, the camera goes to them on time."))
+        if (t.kind != "reel") {
+            label(p, tx("٧ · أول الحلقة وآخرها", "7 · Opening and closing"))
+            chips(p, listOf("1" to tx("لقطة للكل", "A shot of everyone"), "0" to tx("بدون", "None")), if (t.ends) "1" else "0") { t.ends = it == "1" }
+            note(p, tx("بأول ٢٫٥ ث وآخر ٣ ث: الكاميرا العامة، وإذا ما في فالكل مع بعض (إذا خيار ٢ بيسمح بالتقسيم).", "First 2.5 s and last 3 s: the wide camera, or everyone together if there is none (when option 2 allows splitting)."))
+        }
         label(p, tx("اتجاه الفيديو", "Video orientation"))
         chips(p, listOf("auto" to tx("حسب الكاميرات", "By cameras"), "h" to "16:9", "v" to "9:16", "both" to tx("الاثنين", "Both")), t.orient) { t.orient = it }
 
