@@ -140,7 +140,7 @@ object PodStudio {
         // تعديلاتك على الأصوات القصيرة (اعرضه/تجاهله، فترات "بعيد عنه"، الضحك) والتفريغ
         try { PodVoice.apply(ctx, ss, an, trn) } catch (_: Throwable) {}
         val d = Data(ss, setup, an, trn, PodAI.loadSemantic(ctx, sid), ProjectStore.markers(ctx, ss)).also {
-            it.camsPortrait = portraitCams(ctx, ss); it.live = PodRec.liveList(ctx, ss); it.pauses = PodRec.pauseList(ctx, ss); it.vFirst = if (setup.vlog) videoFirstSec(ctx, ss, setup.people.firstOrNull()?.camDev ?: "") else setup.people.map { x -> videoFirstSec(ctx, ss, x.camDev) }.filter { x -> x < 6 }.maxOrNull() ?: 0.0; it.absent = absentOf(ctx, ss, setup); it.missing = missingOf(ctx, ss, setup)
+            it.camsPortrait = portraitCams(ctx, ss); it.live = RecFiles.liveList(ctx, ss); it.pauses = RecFiles.pauseList(ctx, ss); it.vFirst = if (setup.vlog) videoFirstSec(ctx, ss, setup.people.firstOrNull()?.camDev ?: "") else setup.people.map { x -> videoFirstSec(ctx, ss, x.camDev) }.filter { x -> x < 6 }.maxOrNull() ?: 0.0; it.absent = absentOf(ctx, ss, setup); it.missing = missingOf(ctx, ss, setup)
             it.camLand = setup.people.indices.filter { i -> camLandscape(ctx, ss, setup, i) }.toSet()
             it.crowd = crowdOf(ctx, ss, setup)
         }
@@ -519,7 +519,7 @@ fun firstPicSec(s: SessionInfo, dv: DevInfo, video: org.json.JSONObject): Double
     val first = video.optLong("first", 0L); if (first <= 0L) return 0.0
     val sb = video.optLong("startBoot")
     val target = (first - sb) / 1e6
-    val vt = Finalizer.SatVideoTime(s, dv, sb)
+    val vt = SessionClock.SatVideoTime(s, dv, sb)
     if (vt.fileMs(0L) >= target) return 0.0 // الصورة كانت جاهزة من الأول
     var lo = 0.0; var hi = 30.0
     repeat(40) { val m = (lo + hi) / 2; if (vt.fileMs((m * 1e9).toLong()) < target) lo = m else hi = m }

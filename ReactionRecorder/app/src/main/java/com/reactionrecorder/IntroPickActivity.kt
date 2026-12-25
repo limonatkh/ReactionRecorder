@@ -197,7 +197,7 @@ class IntroPickActivity : BaseActivity() {
         try {
             val vm = JSONObject(File(dir, "meta.json").readText()).optJSONObject("video")
             if (vm != null) {
-                val tm = Finalizer.SatVideoTime(s, dv, vm.optLong("startBoot"))
+                val tm = SessionClock.SatVideoTime(s, dv, vm.optLong("startBoot"))
                 vOff = tm.fileMs(0L)
             }
         } catch (_: Throwable) { vOff = 0.0 }

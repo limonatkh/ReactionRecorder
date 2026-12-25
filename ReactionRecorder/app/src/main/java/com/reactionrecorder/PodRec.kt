@@ -67,17 +67,6 @@ object PodRec {
         } catch (_: Throwable) {}
     }
 
-    /** فترات الإيقاف المؤقت بزمن الجلسة (ثوانٍ) */
-    fun pauseList(ctx: Context, s: SessionInfo): List<Pair<Double, Double>> = try {
-        val f = java.io.File(SessionStore.dir(ctx, s.id), "pauses.json")
-        if (!f.exists()) emptyList() else {
-            val a = org.json.JSONArray(f.readText())
-            val end = if (s.endElapsedNs > 0) s.endElapsedNs else Long.MAX_VALUE
-            List(a.length()) { i -> val o = a.getJSONObject(i); Pair((o.optLong("a") - s.startElapsedNs) / 1e9, (minOf(o.optLong("b", end), end) - s.startElapsedNs) / 1e9) }
-                .filter { it.second > it.first && it.first >= 0 }.sortedBy { it.first }
-        }
-    } catch (_: Throwable) { emptyList() }
-
     /** مشاكل قبل البدء (أجهزة غير متصلة…) — قائمة فارغة = جاهز */
     fun check(setup: PodSetup): List<String> {
         val missing = ArrayList<String>()
@@ -139,15 +128,6 @@ object PodRec {
             } catch (_: Throwable) {}
         }
     }
-
-    /** اختيارات الكاميرا وقت التصوير بزمن الجلسة (ثوانٍ) */
-    fun liveList(ctx: Context, s: SessionInfo): List<Pair<Double, Int>> = try {
-        val f = java.io.File(SessionStore.dir(ctx, s.id), "vlog_live.json")
-        if (!f.exists()) emptyList() else {
-            val a = org.json.JSONArray(f.readText())
-            List(a.length()) { i -> val o = a.getJSONObject(i); Pair((o.optLong("e") - s.startElapsedNs) / 1e9, o.optInt("k")) }.sortedBy { it.first }
-        }
-    } catch (_: Throwable) { emptyList() }
 
     fun mark(ctx: Context, kind: String) {
         val sid = active ?: return

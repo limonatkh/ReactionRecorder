@@ -62,7 +62,7 @@ class ReplayService : Service() {
     private var syncOn = false
     @Volatile private var lastPct = -1
 
-    private class SatPlay(val player: SourcePlayer, val time: Finalizer.SatVideoTime, val idx: Int) {
+    private class SatPlay(val player: SourcePlayer, val time: SessionClock.SatVideoTime, val idx: Int) {
         var lastSeek = 0L
     }
 
@@ -243,7 +243,7 @@ class ReplayService : Service() {
 
             for ((i, v) in vids.withIndex()) {
                 val (dv, vf, startBoot) = v
-                val t = Finalizer.SatVideoTime(s, dv, startBoot)
+                val t = SessionClock.SatVideoTime(s, dv, startBoot)
                 val p = SourcePlayer(this, PlayerAudioFeed())
                 players.add(p)
                 sats.add(SatPlay(p, t, i))

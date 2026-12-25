@@ -13,6 +13,9 @@ Start-Sleep -Seconds 2
 $dest = Join-Path $env:LOCALAPPDATA 'ReactionRecorderControl'
 if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 Copy-Item -Recurse 'build\compose\binaries\main\app\ReactionRecorder Control' $dest
+# أداة الفيديو للمونتاج (مش بالمستودع): جنب البرنامج
+$ff = @($env:RR_FFMPEG, 'C:\projects\SimulationStudio\vendor\ffmpeg\ffmpeg.exe', (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if ($ff) { Copy-Item $ff (Join-Path $dest 'ffmpeg.exe') } else { Write-Warning 'ffmpeg not found: editing on the laptop will not work' }
 $exe = Join-Path $dest 'ReactionRecorder Control.exe'
 $desk = [Environment]::GetFolderPath('Desktop')
 $ws = New-Object -ComObject WScript.Shell

@@ -253,7 +253,7 @@ class PodcastExportService : Service() {
             val dv = d.s.devices[dev] ?: continue
             val mf = File(SessionStore.devDir(this, sid, dev), "meta.json")
             val vm = try { JSONObject(mf.readText()).optJSONObject("video") } catch (_: Throwable) { null } ?: continue
-            val tm = Finalizer.SatVideoTime(d.s, dv, vm.optLong("startBoot"))
+            val tm = SessionClock.SatVideoTime(d.s, dv, vm.optLong("startBoot"))
             val f0 = tm.fileMs((a * 1e9).toLong())
             val f1 = tm.fileMs((b * 1e9).toLong())
             if (onlyMissing) {

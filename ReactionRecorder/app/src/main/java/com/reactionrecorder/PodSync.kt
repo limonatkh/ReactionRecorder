@@ -192,7 +192,7 @@ object PodSync {
             val vf = File(dd, "video.mp4")
             if (vm != null && vf.exists()) {
                 try {
-                    val tm = Finalizer.SatVideoTime(s, dv, vm.optLong("startBoot"))
+                    val tm = SessionClock.SatVideoTime(s, dv, vm.optLong("startBoot"))
                     val f0 = tm.fileMs(0L); val f1 = tm.fileMs(100_000_000_000L)
                     val k = (f1 - f0) / 100.0
                     val r = android.media.MediaMetadataRetriever()

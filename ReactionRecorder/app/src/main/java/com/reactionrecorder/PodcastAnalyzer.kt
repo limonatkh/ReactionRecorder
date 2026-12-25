@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  * مصدر صوت (ملف WAV من جهاز) مربوط بخط زمن الجلسة: t (ثوانٍ من بداية الجلسة) ← رقم العيّنة في الملف.
  * يستعمل نفس قياس الساعة الذي يستعمله الدمج.
  */
-class PodAudioSrc private constructor(val dev: DevInfo, val rd: WavReader, private val map: Finalizer.AudioMap, private val fit: Finalizer.ClockFit, private val start: Long) {
+class PodAudioSrc private constructor(val dev: DevInfo, val rd: WavReader, private val map: SessionClock.AudioMap, private val fit: SessionClock.ClockFit, private val start: Long) {
     fun nAt(tSec: Double): Double {
         val m = start + (tSec * 1e9).toLong()
         val sat = m.toDouble() + fit.theta(m) - dev.nudgeMs * 1e6
@@ -34,7 +34,7 @@ class PodAudioSrc private constructor(val dev: DevInfo, val rd: WavReader, priva
             return try {
                 val a = JSONObject(mf.readText()).optJSONObject("audio") ?: return null
                 val rd = WavReader(wf)
-                PodAudioSrc(dv, rd, Finalizer.AudioMap(a, rd.rate), Finalizer.ClockFit(dv.samples), s.startElapsedNs)
+                PodAudioSrc(dv, rd, SessionClock.AudioMap(a, rd.rate), SessionClock.ClockFit(dv.samples), s.startElapsedNs)
             } catch (_: Throwable) {
                 null
             }

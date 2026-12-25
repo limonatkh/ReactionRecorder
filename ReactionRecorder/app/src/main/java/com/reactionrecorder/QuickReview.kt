@@ -9,8 +9,6 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
-import org.json.JSONArray
-import java.io.File
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -25,26 +23,9 @@ class QuickReview(
     private val frame: (String, Double) -> Bitmap?, private val onSounds: () -> Unit, private val onDone: () -> Unit,
 ) {
     companion object {
-        private fun file(act: Activity, sid: String) = File(SessionStore.dir(act, sid), "review.json")
-
-        fun done(act: Activity, sid: String, projId: String): Set<String> = try {
-            val a = org.json.JSONObject(file(act, sid).readText()).optJSONArray(projId) ?: JSONArray()
-            (0 until a.length()).map { a.getString(it) }.toSet()
-        } catch (_: Throwable) { emptySet() }
-
-        /** اللحظات اللي لسا ما قررت فيها */
-        fun pending(act: Activity, sid: String, d: PodStudio.Data, p: PodProject): List<PodReview.Item> {
-            val shotsToo = !d.setup.vlog && p.st.layout != "grid"
-            val all = PodReview.items(d.an, p.shots, d.markers, PodStudio.liveCuts(p), PodPlan.camOf(d.setup) { d.hasCam(it) }, p.a, p.end(d.duration), shotsToo)
-            return PodReview.left(all, done(act, sid, p.id))
-        }
-
-        /** سكتات طويلة بالحلقة لسا ما انقصت */
-        fun gaps(act: Activity, sid: String, d: PodStudio.Data, p: PodProject): List<PCut> = if (p.kind == PodProject.REEL) emptyList() else {
-            val cuts = PodStudio.liveCuts(p); val done = done(act, sid, p.id)
-            PodReview.gapsLeft(PodEngine.longGaps(d.an, p.st.gapMin.toDouble(), p.a, p.end(d.duration)), cuts, max(0.5, p.st.gapMin - 0.6)).filter { gapKey(it) !in done }
-        }
-        private fun gapKey(g: PCut) = "gap:${Math.round(g.a * 10)}"
+        fun pending(act: Activity, sid: String, d: PodStudio.Data, p: PodProject) = ReviewFiles.pending(act, sid, d, p)
+        fun gaps(act: Activity, sid: String, d: PodStudio.Data, p: PodProject) = ReviewFiles.gaps(act, sid, d, p)
+        private fun gapKey(g: PCut) = ReviewFiles.gapKey(g)
 
         /** سكتة وحدة، سكتتين، 5 سكتات، 12 سكتة */
         private fun count(n: Int, one: String, two: String, few: String, many: String) = when { n == 1 -> one; n == 2 -> two; n % 100 in 3..10 -> "$n $few"; else -> "$n $many" }
@@ -56,13 +37,7 @@ class QuickReview(
     private fun fmt(t: Double): String { val s = max(0.0, t).toLong(); return "${s / 60}:${String.format(Locale.US, "%02d", s % 60)}" }
     private fun name(i: Int) = d.names.getOrNull(i) ?: "?"
 
-    private fun remember(projId: String, key: String, on: Boolean) = try {
-        val f = file(act, sid)
-        val o = try { org.json.JSONObject(f.readText()) } catch (_: Throwable) { org.json.JSONObject() }
-        val s = LinkedHashSet<String>(); o.optJSONArray(projId)?.let { a -> for (i in 0 until a.length()) s += a.getString(i) }
-        if (on) s += key else s -= key
-        f.writeText(o.put(projId, JSONArray(s.toList())).toString())
-    } catch (_: Throwable) {}
+    private fun remember(projId: String, key: String, on: Boolean) = ReviewFiles.remember(act, sid, projId, key, on)
 
     /** البداية: السكتات والأصوات مرة وحدة للكل، وبعدها اللحظات */
     fun start() {

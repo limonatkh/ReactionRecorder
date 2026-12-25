@@ -100,6 +100,8 @@ private fun Collected(v: HubView) {
         if (l.all { it.ok }) Text(if (l.size == 1) l[0].text else "✓ المزامنة مؤكدة بالصوت لكل الأجهزة", color = Green, fontSize = 13.sp)
         else for (n in l.filter { !it.ok }.take(3)) Text(n.text, color = Accent, fontSize = 13.sp)
     }
+    // المونتاج: على اللابتوب مباشرة، أو على جوال
+    if (!v.isCheck && need.isNotEmpty() && done == need.size) EditHere(v.lastSession!!)
     // المرحلة 5: ابعت الجلسة لجوال يعمل المونتاج (بعد ما توصل كل الملفات، ومش للفحص السريع)
     if (!v.isCheck && need.isNotEmpty() && done == need.size) HandOff(v.lastSession!!, v.devices)
     // كله وصل ومش فحص: السطر الأول بيكفي
@@ -116,6 +118,12 @@ private fun Collected(v: HubView) {
             if (v.isCheck && g.uploaded) TextButton(onClick = { listen(v.lastSession!!, g.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("▶ اسمع", fontSize = 13.sp) }
         }
     }
+}
+
+/** المونتاج على اللابتوب (وقت التسجيل مقفول: اللابتوب مشغول باستقبال الأجهزة) */
+@Composable
+private fun EditHere(sid: String) {
+    Button(onClick = { Studio.open(sid) }, enabled = Hub.activeSession == null, modifier = Modifier.padding(vertical = 4.dp)) { Text("مونتاج هون على اللابتوب", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -270,6 +278,7 @@ fun SessionsPanel(devices: List<DevView>) {
             TextButton(onClick = { showChecks = !showChecks }) { Text(if (showChecks) "خبّي الفحوصات السريعة" else "ورجيني الفحوصات السريعة", fontSize = 13.sp) }
         }
         Spacer(Modifier.height(8.dp))
+        Studio.export.value?.let { x -> if (!x.done.value) { ExportProgress(x); Spacer(Modifier.height(8.dp)) } }
         when {
             list == null -> Text("عم نقرأ الجلسات…", color = TextDim)
             list.none { showChecks || !it.check } -> Text("لسا ما في جلسات. ابدأ تسجيل من فوق.", color = TextDim, fontSize = 15.sp)
@@ -297,7 +306,7 @@ private fun SessionRowCard(r: SessRow, devices: List<DevView>) {
         when {
             !r.ended -> Text("الجلسة ما انقفلت صح (يمكن البرنامج تسكّر وقت التسجيل)", color = Accent, fontSize = 13.sp)
             r.inCount < r.devs -> Text("وصل ${r.inCount} من ${r.devs} — الباقي بيبعتوا لما يرجعوا يتصلوا", color = Accent, fontSize = 13.sp)
-            !r.check -> HandOff(r.id, devices)
+            !r.check -> { EditHere(r.id); HandOff(r.id, devices) }
         }
     }
 }

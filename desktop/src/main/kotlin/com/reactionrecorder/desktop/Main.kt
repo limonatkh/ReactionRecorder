@@ -56,7 +56,7 @@ fun main() {
     try { LocalMics.refresh() } catch (t: Throwable) { Hub.log("mics: ${t.message}") }
     application {
         Window(
-            onCloseRequest = { Hub.stop(); exitApplication() },
+            onCloseRequest = { Studio.export.value?.ex?.cancel(); Studio.editor.value?.close(); Hub.stop(); exitApplication() },
             title = "ReactionRecorder — غرفة التحكم",
             state = rememberWindowState(width = 1280.dp, height = 820.dp),
             // علامات وقت التسجيل من الكيبورد: F1 = ⭐ لحظة حلوة، F2 = ✖ بدها قص
@@ -65,7 +65,7 @@ fun main() {
                     androidx.compose.ui.input.key.Key.F1 -> { Hub.mark("star"); true }
                     androidx.compose.ui.input.key.Key.F2 -> { Hub.mark("x"); true }
                     else -> false
-                } else false
+                } else if (Studio.open.value != null) Studio.onKey(e) else false
             },
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -130,7 +130,8 @@ fun App() {
             view = withContext(Dispatchers.IO) { hubView() }
         }
     }
-    MainScreen(view)
+    val sid = Studio.open.value
+    if (sid != null) EditorScreen(sid) else MainScreen(view)
 }
 
 /** الشاشة كلها من نسخة حالة وحدة (بترسم كمان بالاختبارات) */

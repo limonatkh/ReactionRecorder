@@ -38,72 +38,6 @@ import kotlin.math.min
  * يركّبها بـ OpenGL حسب نوع اللقطة، يرمّزها H.264، ثم يخلط صوت المايكات (مع تخفيض الساكت وتوحيد المستوى) ويدمج الكل.
  * لا يعمل بالزمن الحقيقي: كل إطار يُحسب بدقة، فلا يتأثر بسرعة الجهاز (فقط يأخذ وقتًا أطول).
  */
-/** كل قرارات التصدير (هي نفسها للمعاينة والتصدير النهائي؛ المعاينة فقط بدقة أخف) */
-class RenderJob(
-    val shots: List<PodShot>,
-    /** الأجزاء المطلوبة من الجلسة [بداية، نهاية] بعد قص الصمت/الجمل */
-    val segs: List<DoubleArray>,
-    val vertical: Boolean,
-    val label: String,
-    val zooms: List<PZoom> = emptyList(),
-    val captions: List<PodEngine.CapChunk> = emptyList(),
-    val title: String = "",
-    val titleSecs: Double = 3.0,
-    val fade: Boolean = false,
-    val height: Int = 720,
-    val capSize: Float = 1f,
-    val faces: Map<String, FaceTrack> = emptyMap(),
-    /** معاينة: دقة 360، أدلة المناطق الآمنة، والناتج ملف مؤقت بدل المعرض */
-    val preview: Boolean = false,
-    val outFile: File? = null,
-    /** بداية المعاينة على خط النسخة المعدّلة (لإظهار العنوان الافتتاحي فقط في بدايتها الحقيقية) */
-    val outOffset: Double = 0.0,
-    /** أرقام اللقطات اللي بيطلع فيها الاسم بالفيديو الكامل (عشان المعاينة تطابقه) — null = احسبها وقت الرسم */
-    val nameShots: Set<Int>? = null,
-    /** خطوط المناطق الآمنة (الحمرا) بالمعاينة — من «المزيد»، مطفية افتراضيًا */
-    val guides: Boolean = false,
-    /** تأطير الكاميرات: smart = كامل الصورة مع خلفية مموّهة إذا اختلف الاتجاه كثيرًا، وإلا ملء؛ fill = ملء مع قص؛ fit = الصورة كاملة دائمًا */
-    val frame: String = "smart",
-    /** عندما لا يوجد فيديو لشخص في لحظة ما: other = كاميرا أخرى متاحة، freeze = آخر صورة، card = بطاقة باسمه */
-    val fill: String = "other",
-    /** أشخاص يظهرون طول الوقت (مربعات صغيرة) */
-    val pinned: List<Int> = emptyList(),
-    /** إطار مضيء حول مربع من يتكلم */
-    val glow: Boolean = false,
-    /** لحظة قلب الكاميرا: freeze / other / blur */
-    val flipFill: String = "freeze",
-    /** قالب الشكل: المربع العائم، المقسوم، الأسماء، الثابتين، الكتابة */
-    val tpl: PodTemplate = PodTemplate(),
-    /** الوجوه للمربع العائم (القص على الوجه، أو إبعاده عن وجه اللي بيحكي) */
-    val pipFaces: Map<String, FaceTrack> = emptyMap(),
-    /** كاميرات جايبة أكثر من شخص (p0…): بالشاشة المقسومة بتطلع كاملة بدل القص على وجه واحد */
-    val crowd: Set<String> = emptySet(),
-    /** كم شخص بكل كاميرا حسب اختيارك (p0 → 1/2/3؛ ما في = تلقائي) */
-    val count: Map<String, Int> = emptyMap(),
-    /** فيديو قبل الحلقة وبعدها (بصوته) */
-    val intro: File? = null,
-    val outro: File? = null,
-    /** فيديو بين الإنترو والحلقة (لوجو…) */
-    val mid: File? = null,
-    /** تدوير/قلب/قص كل مقطع */
-    val introFx: ClipFx = ClipFx(),
-    val midFx: ClipFx = ClipFx(),
-    val outroFx: ClipFx = ClipFx(),
-    /** الانتقال بين الإنترو والحلقة، وبين الحلقة والأوترو: black (تلاشي لأسود) / white (تلاشي لأبيض) / cut (قطع) / flash (ومضة) */
-    val introTrans: String = "black",
-    val introTransSec: Double = 0.3,
-    val outroTrans: String = "black",
-    val outroTransSec: Double = 0.3,
-    /** لحظات التقريب السريع (بزمن الجلسة) */
-    val punches: List<Double> = emptyList(),
-    /** نصوصك الثابتة ({link}…) للعناصر الثابتة */
-    val brand: Map<String, String> = emptyMap(),
-    /** ما يصير بالمعرض لحد ما توافق (بعد ما تشوفه) */
-    val hold: Boolean = false,
-    /** طول الفيديو الناتج كامل (للمعاينة: عشان العناصر والشريط يحسبوا صح) */
-    val totalOut: Double = 0.0,
-)
-
 class PodcastRenderer(
     private val ctx: Context,
     private val s: SessionInfo,
@@ -182,7 +116,7 @@ class PodcastRenderer(
     private fun fb(n: Int): FloatBuffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     /** مصدر فيديو: ملف + تحويل زمن الجلسة إلى زمن الملف */
-    private inner class VDec(val key: String, val dev: String, val file: File, val time: Finalizer.SatVideoTime) {
+    private inner class VDec(val key: String, val dev: String, val file: File, val time: SessionClock.SatVideoTime) {
         var ex: MediaExtractor? = null
         var dec: MediaCodec? = null
         var st: SurfaceTexture? = null
@@ -405,7 +339,7 @@ class PodcastRenderer(
                 try {
                     val vm = JSONObject(mf.readText()).optJSONObject("video")
                     if (vm != null) {
-                        v = VDec(key, dev, vf, Finalizer.SatVideoTime(s, dv, vm.optLong("startBoot")))
+                        v = VDec(key, dev, vf, SessionClock.SatVideoTime(s, dv, vm.optLong("startBoot")))
                         val fl = vm.optJSONArray("flips")
                         if (fl != null && fl.length() > 0) {
                             val sb = vm.optLong("startBoot")
@@ -1610,7 +1544,7 @@ class PodcastRenderer(
                     while (ci < list.size - 1 && cs >= list[ci].dur) { cs -= list[ci].dur; ci++ }
                     val clip = list[ci]
                     for ((k2, v2) in clipDec.entries.toList()) if (k2 != clip.key) { try { v2.close() } catch (_: Throwable) {}; clipDec.remove(k2) }
-                    val cv = clipDec.getOrPut(clip.key) { VDec(clip.key, "", clip.file, Finalizer.SatVideoTime(s, DevInfo("clip", "clip", "both"), 0L)).also { it.open() } }
+                    val cv = clipDec.getOrPut(clip.key) { VDec(clip.key, "", clip.file, SessionClock.SatVideoTime(s, DevInfo("clip", "clip", "both"), 0L)).also { it.open() } }
                     val cd = clip.dur
                     GLES20.glViewport(0, 0, outW, outH)
                     GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -1759,32 +1693,6 @@ class PodcastRenderer(
 
     // ───────── الصوت ─────────
 
-    private class Mic(val src: PodAudioSrc, val people: List<Int>, var gain: Float) {
-        var env = 1f
-        var want = 1f
-        // مرشّح تمرير عالٍ 80Hz (يزيل الطنين والهدير المنخفض) — حالته مستمرة بين الكتل
-        var x1 = 0f; var x2 = 0f; var y1 = 0f; var y2 = 0f
-    }
-
-    // معاملات مرشّح Butterworth عالي التمرير 80Hz عند 44.1kHz
-    private val hb0: Float
-    private val hb1: Float
-    private val hb2: Float
-    private val ha1: Float
-    private val ha2: Float
-
-    init {
-        val w0 = 2.0 * Math.PI * 80.0 / 44100.0
-        val alpha = Math.sin(w0) / (2.0 * 0.7071)
-        val cs = Math.cos(w0)
-        val a0 = 1.0 + alpha
-        hb0 = ((1.0 + cs) / 2.0 / a0).toFloat()
-        hb1 = (-(1.0 + cs) / a0).toFloat()
-        hb2 = ((1.0 + cs) / 2.0 / a0).toFloat()
-        ha1 = (-2.0 * cs / a0).toFloat()
-        ha2 = ((1.0 - alpha) / a0).toFloat()
-    }
-
     private fun muxAudio(videoFile: File): String? {
         val rate = 44100
         val introS = Math.round(introDur * rate)
@@ -1793,109 +1701,8 @@ class PodcastRenderer(
         val total = introS + mainS + outroS
         val introPcm = joinClipAudio(pre, rate, introS)
         val outroPcm = joinClipAudio(post, rate, outroS)
-        val mics = ArrayList<Mic>()
-        val byDev = LinkedHashMap<String, MutableList<Int>>()
-        for ((i, p) in setup.people.withIndex()) {
-            val m = PodcastAnalyzer.micOf(ctx, s, p)
-            if (m.isNotEmpty()) byDev.getOrPut(m) { ArrayList() }.add(i)
-            if (m != p.micDev && m.isNotEmpty()) warnings += tx("صوت ${p.name}: استُعمل مايك كاميرته لأن ملف مايكه لم يصل", "${p.name}: used the camera's audio because the mic file did not arrive")
-        }
-        for ((dev, ppl) in byDev) {
-            if (s.devices[dev]?.useAudio == false) { warnings += tx("صوت ${setup.people[ppl[0]].name} مطفي (ما تستعمل صوته)", "${setup.people[ppl[0]].name}'s audio is turned off"); continue }
-            val src = PodAudioSrc.open(ctx, s, dev)
-            if (src == null) { warnings += tx("مايك ${setup.people[ppl[0]].name} لم يصل — تُرك", "Microphone of ${setup.people[ppl[0]].name} not received — skipped"); continue }
-            var g = 1f
-            if (setup.level && an != null) {
-                val sp = ppl.map { an.speechDb.getOrElse(it) { -30f } }.maxOrNull() ?: -30f
-                g = Math.pow(10.0, ((-20f - sp) / 20f).toDouble()).toFloat().coerceIn(0.5f, 8f)
-            }
-            mics.add(Mic(src, ppl, g))
-        }
-        if (mics.isEmpty()) warnings += tx("لا يوجد صوت مايكات — سيكون الفيديو صامتًا", "No microphone audio — the video will be silent")
-
-        val audible = mics.flatMap { it.people }.toSet()
-        val block = 4096
-        val sub = 256
-        val tmpBuf = FloatArray(block + sub * 2 + 64)
-        val bnd = DoubleArray(block / sub + 3)
-        val envAt = FloatArray(block / sub + 2)
-        val attack = 1f - Math.exp(-(sub.toDouble() / rate) / 0.05).toFloat()
-        val release = 1f - Math.exp(-(sub.toDouble() / rate) / 0.30).toFloat()
-
-        // بداية كل جزء على خط الإخراج بالعينات
-        val segOutS = LongArray(segList.size) { Math.round(segOut[it] * rate) }
-
-        /** يخلط cnt عيّنة تبدأ في المصفوفة عند off، وأول عيّنة تقابل اللحظة t0 من الجلسة */
-        fun mixPiece(off: Int, cnt: Int, t0: Double, L: FloatArray, R: FloatArray) {
-            val nb = (cnt + sub - 1) / sub
-            for (mic in mics) {
-                // غلاف التخفيض: 1 إذا صاحب المايك يتكلم أو لا أحد يتكلم، وإلا قيمة التخفيض
-                for (j in 0..nb) {
-                    val tSec = t0 + min(j * sub, cnt).toDouble() / rate
-                    var target = mic.want
-                    if (an != null && setup.duck < 0.999f) {
-                        val f = (tSec / an.frameSec).toInt()
-                        if (f in 0 until an.frames) {
-                            // بننظر 100ms لقدام: المايك بينفتح قبل أول حرف
-                            val f2 = min(f + 2, an.frames - 1)
-                            target = PodcastAnalyzer.micLevel(mic.people, audible, { p -> an.active.getOrNull(p)?.let { it[f] || it[f2] } == true }, setup.duck, mic.want)
-                            mic.want = target
-                        }
-                    }
-                    if (j > 0) mic.env += (target - mic.env) * (if (target > mic.env) attack else release)
-                    envAt[j] = mic.env
-                    bnd[j] = mic.src.nAt(tSec)
-                }
-                var lo = Double.MAX_VALUE
-                var hi = -Double.MAX_VALUE
-                for (j in 0..nb) { lo = min(lo, bnd[j]); hi = max(hi, bnd[j]) }
-                if (hi < -2.0 || lo > mic.src.rd.frames + 2.0) continue
-                val start = floor(lo).toLong() - 1L
-                val c2 = (ceil(hi).toLong() + 3L - start).toInt()
-                if (c2 <= 0 || c2 > tmpBuf.size) continue
-                mic.src.rd.readChannel(start, c2, 0, tmpBuf)
-                for (i in 0 until cnt) {
-                    val seg = i / sub
-                    val fr = (i - seg * sub).toDouble() / sub
-                    val np = bnd[seg] + (bnd[seg + 1] - bnd[seg]) * fr
-                    val fl = floor(np)
-                    val w = (np - fl).toFloat()
-                    val ix = (fl.toLong() - start).toInt()
-                    if (ix < 0 || ix + 1 >= c2) continue
-                    val g = mic.gain * (envAt[seg] + (envAt[seg + 1] - envAt[seg]) * fr.toFloat())
-                    val raw = tmpBuf[ix] * (1f - w) + tmpBuf[ix + 1] * w
-                    val hp = hb0 * raw + hb1 * mic.x1 + hb2 * mic.x2 - ha1 * mic.y1 - ha2 * mic.y2
-                    mic.x2 = mic.x1; mic.x1 = raw; mic.y2 = mic.y1; mic.y1 = hp
-                    val v = hp * g
-                    L[off + i] += v; R[off + i] += v
-                }
-            }
-        }
-
-        /** صوت الحلقة: cnt عيّنة من km0 (على خط الحلقة بدون الإنترو)، بالمصفوفة من base */
-        fun mainMix(km0: Long, cnt: Int, base: Int, L: FloatArray, R: FloatArray) {
-            val k0 = km0; val n = cnt
-            var k = k0
-            while (k < k0 + n) {
-                val j = segAt(k.toDouble() / rate).let { if (it + 1 < segOutS.size && k >= segOutS[it + 1]) it + 1 else it }
-                val segEndS = if (j + 1 < segOutS.size) segOutS[j + 1] else total
-                val cnt = min(k0 + n, max(segEndS, k + 1)) - k
-                val t0 = segList[j][0] + (k - segOutS[j]).toDouble() / rate
-                mixPiece(base + (k - k0).toInt(), cnt.toInt(), t0, L, R)
-                // تلاشٍ قصير (6ms) عند حدود الأجزاء كي لا تُسمع طقطقة عند قص السكتات
-                if (segList.size > 1) {
-                    val ramp = 256L
-                    for (q in 0 until cnt.toInt()) {
-                        val pos = k + q
-                        val fromStart = pos - segOutS[j]
-                        val toEnd = segEndS - 1 - pos
-                        val g = (min(fromStart, toEnd).toFloat() / ramp).coerceIn(0f, 1f)
-                        if (g < 1f) { val idx = base + (pos - k0).toInt(); L[idx] *= g; R[idx] *= g }
-                    }
-                }
-                k += cnt
-            }
-        }
+        val mixer = PodMixer(ctx, s, setup, an, segList)
+        warnings += mixer.warnings
 
         /** صوت الإنترو/الأوترو مع تلاشي خفيف بالأطراف */
         fun clipMix(pcm: FloatArray, len: Long, c0: Long, cnt: Int, base: Int, L: FloatArray, R: FloatArray, isIntro: Boolean) {
@@ -1919,12 +1726,12 @@ class PodcastRenderer(
             while (k < end) {
                 when {
                     k < introS -> { val c = (min(end, introS) - k).toInt(); clipMix(introPcm, introS, k, c, (k - k0).toInt(), L, R, true); k += c }
-                    k < introS + mainS -> { val c = (min(end, introS + mainS) - k).toInt(); mainMix(k - introS, c, (k - k0).toInt(), L, R); k += c }
+                    k < introS + mainS -> { val c = (min(end, introS + mainS) - k).toInt(); mixer.mix(k - introS, c, (k - k0).toInt(), L, R); k += c }
                     else -> { val c = (end - k).toInt(); clipMix(outroPcm, outroS, k - introS - mainS, c, (k - k0).toInt(), L, R, false); k += c }
                 }
             }
         }, { p -> progress(if (job.preview) tx("تجهيز صوت المعاينة", "Preparing preview audio") else tx("خلط الصوت", "Mixing audio"), p) }, cancelled, hold = job.hold)
-        for (m in mics) m.src.close()
+        mixer.close()
         resultUri = res.first
         return res.second
     }
@@ -2195,15 +2002,7 @@ object AudioMux {
         return Pair(outUri, null)
     }
 
-    private fun s16(x: Float): Short {
-        var v = x
-        val a = abs(v)
-        if (a > 0.9f) {
-            val e = 0.9f + 0.1f * kotlin.math.tanh((a - 0.9f) / 0.1f)
-            v = if (v < 0f) -e else e
-        }
-        return (v * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-    }
+    private fun s16(x: Float): Short = PodMixer.s16(x)
 }
 
 /** مركز الكادر جوّا الصورة (حتى لو الكادر أكبر من الصورة بفرق تقريب، ما بيوقّع) */

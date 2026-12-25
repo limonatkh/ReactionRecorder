@@ -1044,7 +1044,7 @@ class PodcastEditActivity : BaseActivity() {
                 if (vm == null || dv == null) null else {
                     // قبل «first» الكاميرا كانت لسا بتفتح (أسود): بناخد أول صورة حقيقية
                     val first = vm.optLong("first").let { if (it > 0) (it - vm.optLong("startBoot")) / 1e6 + 200 else 0.0 }
-                    val ms = max(first, Finalizer.SatVideoTime(dd.s, dv, vm.optLong("startBoot")).fileMs((t * 1e9).toLong()))
+                    val ms = max(first, SessionClock.SatVideoTime(dd.s, dv, vm.optLong("startBoot")).fileMs((t * 1e9).toLong()))
                     val r = MediaMetadataRetriever()
                     try {
                         r.setDataSource(File(dir, "video.mp4").absolutePath)
@@ -1729,7 +1729,7 @@ class PodcastEditActivity : BaseActivity() {
             val dir = SessionStore.devDir(this, sid, dev)
             val vm = JSONObject(File(dir, "meta.json").readText()).optJSONObject("video") ?: return null
             val dv = dd.s.devices[dev] ?: return null
-            val ms = Finalizer.SatVideoTime(dd.s, dv, vm.optLong("startBoot")).fileMs((t * 1e9).toLong())
+            val ms = SessionClock.SatVideoTime(dd.s, dv, vm.optLong("startBoot")).fileMs((t * 1e9).toLong())
             val r = MediaMetadataRetriever()
             try {
                 r.setDataSource(File(dir, "video.mp4").absolutePath)

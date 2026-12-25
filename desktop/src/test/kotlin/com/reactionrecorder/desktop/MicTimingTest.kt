@@ -58,6 +58,7 @@ class MicTimingTest {
         val secs = 40; val start = 5_000_000_000_000L; val theta = 111_222_333_444L
         val a = speech(secs, 1); val b = if (sameSound) a else speech(secs, 99)
         val r = Random(3)
+        File(SessionStore.root, id).deleteRecursively() // بقايا تشغيل قديم (sync.json) بتخلي المزامنة تنط
         val s = SessionStore.create(id)
         s.startElapsedNs = start; s.endElapsedNs = start + (secs - 1) * 1_000_000_000L; s.ended = true; s.kind = "podcast"
         s.devices["ph"] = DevInfo("ph", "جوال", "both").also { d -> d.started = true; d.uploaded = true; for (i in 0 until 20) d.samples += DevSample(start + i * 2_000_000_000L, theta, 5_000_000) }

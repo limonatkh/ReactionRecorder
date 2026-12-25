@@ -38,6 +38,14 @@
 - Person cards (`People.kt`): who has which camera and mic; written to `extra.people [{n,c,m}]` + `wides`, exactly what the phone editor reads. Unassigned cameras become a person by themselves; a loose mic gets a warning. The rules are pure functions (`plan`, `edited`, `added`) with tests; `PeopleTest` also renders and clicks the cards.
 - Phone quirk: when a phone switches mic → camera+mic, it doesn't start its camera for preview by itself; the hub resends `pv` after the `cfgs` role change.
 
+## Laptop editor (stage 1: review, cuts, camera switching, export)
+- **The phone's files are the source.** `sharedPhoneFiles` in `desktop/build.gradle.kts` lists the phone files the desktop build compiles as they are (rules, analysis, sync, projects, sound mixer). Edit them only under `ReactionRecorder/`. They may use only what `desktop/src/main/kotlin/android/` shims (Context, SharedPreferences, SystemClock, video duration). Laptop stand-ins for phone-only parts are in `PhoneBits.kt`: no YAMNet, no face detection, Arabic only.
+- `studio/Cut.kt` turns `PodStudio.buildJob` into pieces and ffmpeg graphs (framing must match `PodcastRenderer.drawSrc/drawShot` with a still frame); `Exporter.kt` renders pieces and joins them; `Player.kt` is the live preview (sound is the clock); `Editor.kt` = commands + undo on the same `proj/episode.json` as the phone; `EditorUi.kt` = the screen.
+- Intel decoding needs `-async_depth 1`: without it every picture comes out 3 frames late (checked by frame hashes on 5 real recordings).
+- ffmpeg is not in the repo: `install-local.ps1` copies it next to the app (`RR_FFMPEG` or the Simulation Studio copy). Exports go to `Videos\ReactionRecorder`.
+- Not on the laptop yet: names, captions, titles, intro/outro, fades, glow, face following (stage 2), reels (stage 3).
+- `StudioTest` builds a two-camera session with ffmpeg (brightness = second, so the test reads the time from the picture) and draws the screen to `build/studio.png`.
+
 ## Phone editor
 - Quick review (`PodReview.kt` = which moments and what an answer does, pure and tested; `QuickReview.kt` = the sheet): ✖ marks → cut, ⭐ marks → reel, someone talking off-screen or together → who shows, plus long silences and unsure sounds. Answers are saved per project in the session's `review.json`.
 - Auto edit (`PodPlan.kt`, pure): one base rule (camera on whoever holds the floor) plus one layer per conversation scenario, listed in the file header and approved by the owner 2026-12-24: thinking guest, short replies, everyone for 3+ at once / group laugh / quick rounds / a talker without a camera, long shared shots broken by solos, rotating listener shots, opening/closing shots. **A hold or effect must never hide someone who took the floor.** One test per scenario in `PodScenarioTest`; add a scenario = add a layer + a test. The laptop editor must reuse this file, not reimplement it.

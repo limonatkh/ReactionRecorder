@@ -11,6 +11,17 @@ version = "1.0.0"
 
 kotlin { jvmToolchain(17) }
 
+// ملفات المونتاج المشتركة: الأصل بالجوال، واللابتوب بيبنيها زي ما هي (عدّلها هناك بس)
+val sharedPhoneFiles = listOf(
+    "SessionClock", "SessionStore", "Wav", "Podcast", "PodEngine", "PodPlan", "PodReview", "PodLayout", "PodProject", "PodTemplate",
+    "PodStudio", "PodcastAnalyzer", "PodBleed", "PodSync", "PodVoice", "RecFiles", "RenderJob", "FaceTrack", "PodMixer", "ReviewFiles",
+).map { "$it.kt" }
+val sharedPhoneSrc = tasks.register<Sync>("sharedPhoneSrc") {
+    from("../ReactionRecorder/app/src/main/java/com/reactionrecorder") { include(sharedPhoneFiles) }
+    into(layout.buildDirectory.dir("shared-phone-src/com/reactionrecorder"))
+}
+kotlin.sourceSets["main"].kotlin.srcDir(sharedPhoneSrc.map { layout.buildDirectory.dir("shared-phone-src") })
+
 // جهاز وهمي للتجربة (مش جزء من البرنامج المثبّت)
 sourceSets {
     create("fake") {
